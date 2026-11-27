@@ -25,16 +25,16 @@ alpha_c = 0.83432462
 alpha_h = 0.76889649
 sigma = 0.841938
 p = 0.025965745
+theta = 0.112116
 
 # Inferred constants: these are only the starting values of the HMC chain.
 beta_M = 0.01503
 beta_H = 0.95
-theta = 0.05
 
 # Values regressed from solution.csv, used only as reference lines to judge the estimates,
 # never by the sampler. The ODE only contains beta * b / N_H, so the betas are conditional
 # on b=21.875 (the data fixes beta_H*b=0.88281 and beta_M*b=0.41466).
-reference_values = {"beta_H": 0.0403569, "beta_M": 0.0189560, "theta": 0.112116}
+reference_values = {"beta_H": 0.0403569, "beta_M": 0.0189560}
 
 
 # peak_df_cases = 550.0
@@ -94,7 +94,7 @@ def load_data():
     return n, t, M_s, M_I1, M_I2, S, I_1, I_2, R_s, S_m1, Y_m1_c, Y_m1_h, R_s_m1, z
 
 
-def sird(t, u, beta_H, beta_M, theta, N=None, scale=1.0):
+def sird(t, u, beta_H, beta_M, N=None, scale=1.0):
     #I, R, D = tf.split(u, 3, axis=-1)
     M_s, M_I1, M_I2, S, I_1, I_2, R_s, S_m1, Y_m1_c, Y_m1_h, R_s_m1, z = tf.split(u, 12, axis=-1)
     
@@ -167,6 +167,21 @@ def scaling(inputs, a=1, b=0):
     return a * inputs + b
 
 
+def predict_in_chunks(model, inputs, samples, processes, pde_fn=None, chunk_size=20000):
+    """model.predict over `inputs` in chunks of time points, to bound peak memory.
+
+    Evaluating all 200 HMC samples on the full 280k-point grid at once made TensorFlow
+    hold several GB of hidden-layer activations, and the run was killed for lack of
+    memory. Every time point (and its time derivative) is independent, so chunking
+    gives the same result.
+    """
+    chunks = [
+        model.predict(inputs[i:i + chunk_size], samples, processes, pde_fn=pde_fn)
+        for i in range(0, len(inputs), chunk_size)
+    ]
+    return [np.concatenate(parts, axis=1) for parts in zip(*chunks)]
+
+
 @neuq.utils.timer
 def Samplable(t_u_train, u_train, t_f_train, f_train, noise, N, layers_u, layers_bgn, scale=1.0):
     # build processes
@@ -187,11 +202,10 @@ def Samplable(t_u_train, u_train, t_f_train, f_train, noise, N, layers_u, layers
         ),
         prior=neuq_vars.fnn.Samplable(layers=layers_u, mean=0, sigma=0.5),
     )
-    # beta_H(t), beta_M(t) and theta(t) are each a small FNN of time, as in inverse_sird.py.
-    # Plain softplus would start all three at softplus(0)=0.69, so anchor each output at its
-    # value at the top of this file (the networks' weights start at zero).
+    # beta_H(t) and beta_M(t) are each a small FNN of time, as in inverse_sird.py. Plain
+    # softplus would start both at softplus(0)=0.69, so anchor each output at its value at
+    # the top of this file (the networks' weights start at zero).
     softplus_0 = np.log(2.0)
-    theta_logit = np.log(theta / (1.0 - theta))
     process_beta_H = neuq.process.Process(
         surrogate=neuq.surrogates.FNN(
             layers=layers_bgn,
@@ -208,14 +222,7 @@ def Samplable(t_u_train, u_train, t_f_train, f_train, noise, N, layers_u, layers
         ),
         prior=neuq_vars.fnn.Samplable(layers=layers_bgn, mean=0, sigma=1),
     )
-    process_theta = neuq.process.Process(
-        surrogate=neuq.surrogates.FNN(
-            layers=layers_bgn,
-            input_transform=input_scaling,
-            output_transform=lambda x: tf.math.sigmoid(theta_logit + x),  # theta is in (0, 1)
-        ),
-        prior=neuq_vars.fnn.Samplable(layers=layers_bgn, mean=0, sigma=1),
-    )
+    processes = [process_u, process_beta_H, process_beta_M]
     # process_gamma = neuq.process.Process(
     #     surrogate=neuq.surrogates.FNN(
     #         layers=layers_gamma,
@@ -241,23 +248,22 @@ def Samplable(t_u_train, u_train, t_f_train, f_train, noise, N, layers_u, layers
     likelihood_u = neuq.likelihoods.Normal(
         inputs=t_u_train, targets=u_train, processes=[process_u], sigma=sigma_u,
     )
-    # theta's most direct evidence is f10 (Y_m1_h), whose terms are far smaller than 0.02,
-    # so at the shared noise level that equation says almost nothing about theta. Tighten
-    # f10 only: tightening every equation, or f9 as well, sends the constants to degenerate
-    # values (beta_H ~ 1e-23, or theta ~ 0.999).
+    # f10 (Y_m1_h) is tightened because its terms are far smaller than 0.02. This was tuned
+    # when theta was also inferred (f10 is theta's most direct evidence); tightening every
+    # equation, or f9 as well, sent the constants to degenerate values.
     sigma_f = np.full(13, 0.02, dtype=np.float32)
     sigma_f[9] = 0.0005
     likelihood_f = neuq.likelihoods.Normal(
         inputs=t_f_train,
         targets=f_train,
-        processes=[process_u, process_beta_H, process_beta_M, process_theta],
+        processes=processes,
         pde=lambda *args: sird(*args, N=N, scale=scale),
         sigma=sigma_f,
     )
 
     # build model
     model = neuq.models.Model(
-        processes=[process_u, process_beta_H, process_beta_M, process_theta],
+        processes=processes,
         likelihoods=[likelihood_u, likelihood_f],
     )
     # assign and compile method
@@ -274,7 +280,6 @@ def Samplable(t_u_train, u_train, t_f_train, f_train, noise, N, layers_u, layers
     samples, results = model.run()
     print("Acceptance rate: ", np.mean(results))
 
-    processes = [process_u, process_beta_H, process_beta_M, process_theta]
     return processes, samples, model
 
 
@@ -414,7 +419,7 @@ if __name__ == "__main__":
     u_train = np.concatenate([M_s_train, M_I1_train, M_I2_train, S_train, I_1_train, I_2_train, R_s_train, S_m1_train, Y_m1_c_train, Y_m1_h_train, R_s_m1_train, z_train], axis=-1)
 
     layers_u = [1, 20, 20, 12]  # layers for SIRD
-    layers_bgn = [1, 20, 1]  # layers for beta_H, beta_M and theta
+    layers_bgn = [1, 20, 1]  # layers for beta_H and beta_M
     noise = 0.1
 
     ############################### Choose framework #################################
@@ -429,9 +434,9 @@ if __name__ == "__main__":
     #u_pred, beta_pred, gamma_pred, nu_pred = model.predict(
     # model.predict returns a list with one array per entry in `processes`. The three
     # functions are smooth, so a thinned time grid is enough and saves a lot of memory.
-    u_pred = model.predict(t_test, samples, processes[:1], pde_fn=None)[0]
+    u_pred = predict_in_chunks(model, t_test, samples, processes[:1])[0]
     t_functions = t_test[::100]
-    beta_H_pred, beta_M_pred, theta_pred = model.predict(
+    beta_H_pred, beta_M_pred = model.predict(
         t_functions, samples, processes[1:], pde_fn=None
     )
 
@@ -464,10 +469,10 @@ if __name__ == "__main__":
     infected_std = np.std(infected_pred, axis=0) * scale
     infected_test = I_1_test + I_2_test + Y_m1_c_test
 
-    function_preds = {"beta_H": beta_H_pred, "beta_M": beta_M_pred, "theta": theta_pred}
+    function_preds = {"beta_H": beta_H_pred, "beta_M": beta_M_pred}
     function_mu = {name: np.mean(pred, axis=0) for name, pred in function_preds.items()}
     function_std = {name: np.std(pred, axis=0) for name, pred in function_preds.items()}
-    initial_values = {"beta_H": beta_H, "beta_M": beta_M, "theta": theta}
+    initial_values = {"beta_H": beta_H, "beta_M": beta_M}
 
     # cache predictions so plots/metrics can be re-derived without re-running HMC
     np.savez(
@@ -553,6 +558,42 @@ if __name__ == "__main__":
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig("infected_sum.png")
+    plt.close(fig)
+
+    # HMC has no epochs; the closest analogue is the sample index. tfp's sample_chain
+    # discards burn-in, so this only covers the kept samples. Each state is divided by
+    # its own std so the large compartments (M_s, S) don't hide the small ones.
+    in_train_test = t_test.reshape([-1]) <= t_train[-1, 0]
+    mse_train = np.zeros(len(u_pred))
+    mse_heldout = np.zeros(len(u_pred))
+    for name in var_names:
+        target = test_by_name[name].reshape([-1]) / scale
+        sq_err = ((pred_by_name[name][..., 0] - target) / np.std(target)) ** 2
+        mse_train += np.mean(sq_err[:, in_train_test], axis=1) / len(var_names)
+        mse_heldout += np.mean(sq_err[:, ~in_train_test], axis=1) / len(var_names)
+    f_pred = predict_in_chunks(
+        model, t_f_train, samples, processes,
+        pde_fn=lambda *args: sird(*args, N=N, scale=scale), chunk_size=2000,
+    )[0]
+    mse_pde = np.mean(f_pred ** 2, axis=(1, 2))
+    sample_idx = np.arange(1, len(u_pred) + 1)
+    pd.DataFrame(
+        {"sample": sample_idx, "mse_train": mse_train, "mse_heldout": mse_heldout, "mse_pde": mse_pde}
+    ).to_csv("mse_by_sample.csv", index=False)
+
+    fig, axes = plt.subplots(1, 2, figsize=(13, 5))
+    axes[0].plot(sample_idx, mse_train, label="training range", color="C0")
+    axes[0].plot(sample_idx, mse_heldout, label="held-out range", color="C3")
+    axes[0].set_title("Data MSE (states normalized by their std)")
+    axes[1].plot(sample_idx, mse_pde, label="ODE residual (training points)", color="C2")
+    axes[1].set_title("Physics residual MSE")
+    for ax in axes:
+        ax.set_yscale("log")
+        ax.set_xlabel("HMC sample (after burn-in)")
+        ax.set_ylabel("MSE")
+        ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig("mse_by_sample.png")
     plt.close(fig)
 
     plt.plot(t_test, mu_by_name["M_s"], label="M_s_pred (mean)")
