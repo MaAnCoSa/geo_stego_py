@@ -5,10 +5,12 @@
 - Package modules: `config` (constants, `ExperimentConfig`), `data`, `ode` (`ode_residuals`, `sird`),
   `model` (`build_processes`, `build_model`, `build_and_sample`), `predict`, `plotting`, `pipeline`
   (`run_experiment`), `cli` (`geo-stego-py` / `python -m geo_stego_py`). Vendored NeuraLUQ is
-  `geo_stego_py.neuraluq` (only change: its `setup.py` removed). Old script: `results/betas_2026-11-27/geo_stego_py.py`.
+  `geo_stego_py.neuraluq`. Changes to it are listed in the README's "Differences from NeuralUQ" section:
+  `setup.py` removed, and `config.py` takes the device from NEURALUQ_DEVICE (default cpu; `--device gpu` in the CLI),
+  added with the user's OK for later runs on a GPU cluster. Old script: `results/betas_2026-11-27/geo_stego_py.py`.
 - Run: `source /home/manuel/Documents/tesis/neuraluq/.venv/bin/activate` (package installed editable there,
   plus pytest and git-filter-repo), then `geo-stego-py --out-dir results/<name>` from the repo root (any cwd works with --data).
-- Tests: `pytest -m "not slow"` (25 tests, ~5 s), `pytest` adds a 40 s HMC smoke run,
+- Tests: `pytest -m "not slow"` (33 tests, ~20 s), `pytest` adds a 40 s HMC smoke run,
   `GEO_STEGO_RESULTS=results/<run> pytest tests/test_pipeline.py` checks a full run against the baseline.
 - Outputs live in `results/` (git-ignored): betas_2026-11-27 (baseline), refactor_2026-12-05 (first run of the
   new code), and the old runs buggy_sird_2026-10-31, constants_2026-11-04, functions_2026-11-04, six_functions_2026-11-27.
@@ -171,4 +173,4 @@ Results differ slightly between runs even with seed=666, so compare against thes
 - Ask before changes to the model.
 - The ODE constants must not be tuned. Prior and likelihood-noise sigmas may be tuned. When "sigma" comes up, say which one you mean.
 - Back up outputs before a run would overwrite results from a different model version.
-- Don't modify the vendored NeuraLUQ.
+- Don't modify the vendored NeuraLUQ without asking. Record every approved change in the README's "Differences from NeuralUQ" table.

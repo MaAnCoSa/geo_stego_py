@@ -8,6 +8,9 @@
   `plotting`, `pipeline` and `cli`, with a `geo-stego-py` command. The model is unchanged.
 - The vendored NeuraLUQ is imported as `geo_stego_py.neuraluq`, so the NeuralUQ from pip is
   never picked up by accident. Removed its leftover `setup.py`.
+- GPU support: `--device gpu` on the command line, or `NEURALUQ_DEVICE=gpu`. The CPU stays the
+  default. This changes the vendored NeuraLUQ's `config.py`; the README's "Differences from
+  NeuralUQ" section lists every change to the copy.
 - Declared the dependencies in `pyproject.toml`; removed `requirements.txt`.
 - Data and output paths are arguments; outputs go to `results/`, which git ignores.
 - Tests for the data split, the ODE residual, the output transforms, chunked prediction,

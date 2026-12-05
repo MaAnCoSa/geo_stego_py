@@ -43,3 +43,9 @@ def test_full_run_matches_the_baseline():
     assert mse["mse_train"].mean() == pytest.approx(7.7e-4, rel=0.5)
     assert mse["mse_heldout"].mean() == pytest.approx(0.15, rel=0.5)
     assert mse["mse_pde"].mean() == pytest.approx(1.3e-6, rel=0.5)
+
+
+def test_cli_knows_every_output_file():
+    from geo_stego_py import cli
+
+    assert cli.OUTPUT_FILES == OUTPUT_FILES
