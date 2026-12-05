@@ -22,6 +22,8 @@ extensions = [
     "sphinx.ext.viewcode",
 ]
 autoapi_dirs = ["../src"]
+# The vendored NeuraLUQ is not part of this package's API.
+autoapi_ignore = ["*/neuraluq/*"]
 
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.

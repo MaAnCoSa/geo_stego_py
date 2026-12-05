@@ -1,0 +1,126 @@
+"""The Bayesian PINN: processes, likelihoods and the HMC sampler."""
+
+import numpy as np
+
+from . import neuraluq as neuq
+from .config import INITIAL_VALUES, ODE_CONSTANTS
+from .neuraluq import variables as neuq_vars
+from .neuraluq.config import tf
+from .ode import sird
+
+
+def scaling(inputs, a=1, b=0):
+    """Applies linear transformation, i.e. a*inputs + b."""
+    return a * inputs + b
+
+
+def scaled_softplus(channel_scale):
+    """Softplus rescaled per output channel, to enforce positivity at each channel's scale.
+
+    `u_train`'s 12 columns differ by ~4 orders of magnitude (e.g. M_s vs. Y_m1_h). With
+    plain softplus, every column starts at softplus(0)=0.69 regardless of its true scale,
+    so the loss is dominated by the few large-magnitude columns and the small ones never
+    get a usable gradient. Rescaling by each column's training std makes each channel
+    start near its own natural magnitude.
+    """
+    channel_scale_tf = tf.constant(channel_scale, tf.float32)
+    return lambda x: tf.math.softplus(x) * channel_scale_tf
+
+
+def anchored_softplus(value):
+    """Positive output equal to `value` when the network's output is 0.
+
+    Plain softplus would start every function at softplus(0)=0.69; the networks' weights
+    start at zero, so this anchors each function at its initial value instead.
+    """
+    softplus_0 = np.log(2.0)
+    return lambda x: value * tf.math.softplus(x) / softplus_0
+
+
+def build_processes(u_train, config, initial_values=INITIAL_VALUES):
+    """The state network u(t) and the networks beta_H(t) and beta_M(t).
+
+    Returns the processes, in the order [u, beta_H, beta_M], and the per-channel scale
+    of the state network's output.
+    """
+    input_scaling = lambda inputs: scaling(inputs, a=config.input_scale)
+    channel_scale = np.maximum(np.std(u_train, axis=0), 1e-6).astype(np.float32)
+    layers_u = list(config.layers_u)
+    process_u = neuq.process.Process(
+        surrogate=neuq.surrogates.FNN(
+            layers=layers_u,
+            input_transform=input_scaling,
+            output_transform=scaled_softplus(channel_scale),
+        ),
+        prior=neuq_vars.fnn.Samplable(layers=layers_u, mean=0, sigma=config.prior_sigma_u),
+    )
+    layers_functions = list(config.layers_functions)
+    function_processes = [
+        neuq.process.Process(
+            surrogate=neuq.surrogates.FNN(
+                layers=layers_functions,
+                input_transform=input_scaling,
+                output_transform=anchored_softplus(initial_values[name]),
+            ),
+            prior=neuq_vars.fnn.Samplable(
+                layers=layers_functions, mean=0, sigma=config.prior_sigma_functions
+            ),
+        )
+        for name in ("beta_H", "beta_M")
+    ]
+    return [process_u] + function_processes, channel_scale
+
+
+def build_model(training, config, initial_values=INITIAL_VALUES, constants=ODE_CONSTANTS):
+    """The model: priors on the three networks, a data likelihood and an ODE likelihood."""
+    processes, channel_scale = build_processes(training.u_train, config, initial_values)
+    # scaled_softplus starts each channel near its own scale, so a per-channel sigma tied
+    # to the channel's own std doesn't explode at initialization, and preserves the
+    # information needed to fit the small-magnitude columns.
+    sigma_u = (config.noise * channel_scale).astype(np.float32)
+    likelihood_u = neuq.likelihoods.Normal(
+        inputs=training.t_train, targets=training.u_train, processes=[processes[0]],
+        sigma=sigma_u,
+    )
+    likelihood_f = neuq.likelihoods.Normal(
+        inputs=training.t_f_train,
+        targets=training.f_train,
+        processes=processes,
+        pde=residual_fn(training.N, config.scale, constants),
+        sigma=config.pde_sigmas(),
+    )
+    model = neuq.models.Model(
+        processes=processes,
+        likelihoods=[likelihood_u, likelihood_f],
+    )
+    return model, processes
+
+
+def residual_fn(N, scale, constants=ODE_CONSTANTS):
+    """The ODE residual as a function of (t, u, beta_H, beta_M)."""
+    return lambda *args: sird(*args, N=N, scale=scale, constants=constants)
+
+
+def make_hmc(config):
+    """Adaptive HMC with one shared step size."""
+    return neuq.inferences.HMC(
+        num_samples=config.num_samples,
+        num_burnin=config.num_burnin,
+        init_time_step=config.init_time_step,
+        leapfrog_step=config.leapfrog_step,
+        seed=config.seed,
+    )
+
+
+@neuq.utils.timer
+def build_and_sample(training, config, initial_values=INITIAL_VALUES, constants=ODE_CONSTANTS):
+    """Builds the model and draws posterior samples with HMC.
+
+    Returns the processes, the samples, the model and the acceptance rate.
+    """
+    model, processes = build_model(training, config, initial_values, constants)
+    model.compile(make_hmc(config))
+    samples, results = model.run()
+    acceptance_rate = float(np.mean(results))
+    print("Acceptance rate: ", acceptance_rate)
+    return processes, samples, model, acceptance_rate
