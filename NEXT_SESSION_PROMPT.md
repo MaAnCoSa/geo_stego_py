@@ -18,6 +18,9 @@
   ODE 1.29e-6; acceptance 0.465, sampling 14.6 min (baseline 0.39, 10.0 min). The old and new code give a
   bit-identical log-posterior at the same states, so that difference is run-to-run variation.
 - Pre-rewrite backup of the whole repo: `/home/manuel/Documents/tesis/geo_stego_py_pre-rewrite_2026-12-05.bundle`.
+- Cluster: the user runs on a Slurm cluster (Python 3.12 there via module/uv). A first job was OOM-killed
+  (job 2253186); `logs.py` was added so each step logs its duration and memory to stderr and `run.log`.
+  Likely cause: the job's --mem below the ~8 GB peak. README has an sbatch example with --mem=16G.
 - Not done: `predictions` still holds the full `u_pred` (memory idea below); `docs/example.ipynb` is still the template stub.
 
 The rest of this file is the brief that the restructure followed.

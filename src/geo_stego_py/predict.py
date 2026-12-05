@@ -4,23 +4,27 @@ import numpy as np
 import pandas as pd
 
 from .config import STATE_NAMES
+from .logs import logger
 
 # I_1 + I_2 + Y_m1_c: the infections that show up as cases.
 INFECTED_STATE_NAMES = ("I_1", "I_2", "Y_m1_c")
 
 
-def predict_in_chunks(model, inputs, samples, processes, pde_fn=None, chunk_size=20000):
+def predict_in_chunks(
+    model, inputs, samples, processes, pde_fn=None, chunk_size=20000, label="predictions"
+):
     """model.predict over `inputs` in chunks of time points, to bound peak memory.
 
     Evaluating all 200 HMC samples on the full 280k-point grid at once made TensorFlow
     hold several GB of hidden-layer activations, and the run was killed for lack of
     memory. Every time point (and its time derivative) is independent, so chunking
-    gives the same result.
+    gives the same result. Each chunk is logged as "<label> chunk i/n".
     """
-    chunks = [
-        model.predict(inputs[i:i + chunk_size], samples, processes, pde_fn=pde_fn)
-        for i in range(0, len(inputs), chunk_size)
-    ]
+    starts = range(0, len(inputs), chunk_size)
+    chunks = []
+    for n, i in enumerate(starts, start=1):
+        chunks.append(model.predict(inputs[i:i + chunk_size], samples, processes, pde_fn=pde_fn))
+        logger.info(f"{label} chunk {n}/{len(starts)}: points {i}-{min(i + chunk_size, len(inputs))}")
     return [np.concatenate(parts, axis=1) for parts in zip(*chunks)]
 
 

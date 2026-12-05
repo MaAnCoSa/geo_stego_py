@@ -4,10 +4,12 @@ import argparse
 import dataclasses
 import os
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
 from .config import ExperimentConfig
+from .logs import environment_summary, logger, memory_usage_gb, setup_logging
 
 # Every output file of a run; kept in sync with pipeline.OUTPUT_FILES by the tests. It is
 # repeated here because importing the pipeline imports NeuraLUQ, which fixes the device.
@@ -64,10 +66,10 @@ def report_gpus():
 
     gpus = tf.config.experimental.list_physical_devices("GPU")
     if gpus:
-        print("GPUs:", ", ".join(gpu.name for gpu in gpus))
+        logger.info("GPUs: " + ", ".join(gpu.name for gpu in gpus))
     else:
-        print("WARNING: --device gpu, but TensorFlow sees no GPU; it will run on the CPU. "
-              "Check the CUDA install and CUDA_VISIBLE_DEVICES.")
+        logger.warning("WARNING: --device gpu, but TensorFlow sees no GPU; it will run on the "
+                       "CPU. Check the CUDA install and CUDA_VISIBLE_DEVICES.")
 
 
 def main(argv=None):
@@ -77,10 +79,21 @@ def main(argv=None):
     if existing and not args.overwrite:
         parser.error(f"{out_dir} already has results ({', '.join(existing)}); "
                      "back them up or pass --overwrite")
+    # Batch systems write stdout to a file, which Python buffers in large blocks: anything
+    # still in the buffer is lost if the job is killed. Write each line as it comes.
+    sys.stdout.reconfigure(line_buffering=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    setup_logging(out_dir / "run.log")
+    start = time.perf_counter()
+    logger.info("geo-stego-py " + " ".join(sys.argv[1:] if argv is None else argv))
+
     select_device(args.device)
+    from .pipeline import run_experiment  # imports TensorFlow and NeuraLUQ
+
+    for line in environment_summary(args.device):
+        logger.info(line)
     if args.device == "gpu":
         report_gpus()
-    from .pipeline import run_experiment
 
     config = dataclasses.replace(
         ExperimentConfig(),
@@ -88,7 +101,13 @@ def main(argv=None):
         num_samples=args.num_samples,
         num_burnin=args.num_burnin,
     )
-    print(f"Device: {args.device}")
-    result = run_experiment(args.data, out_dir, config)
-    print(f"Outputs written to {out_dir}")
+    try:
+        result = run_experiment(args.data, out_dir, config)
+    except Exception:
+        logger.exception("Run failed")
+        raise
+    logger.info(
+        f"Run finished in {(time.perf_counter() - start) / 60:.1f} min; "
+        f"peak memory {memory_usage_gb()[1]:.2f} GB; outputs in {out_dir}"
+    )
     return result
