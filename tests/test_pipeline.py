@@ -12,7 +12,8 @@ from geo_stego_py.pipeline import OUTPUT_FILES, run_experiment
 
 
 @pytest.mark.slow
-def test_smoke_run_writes_every_output(data_path, tmp_path, fresh_graph):
+def test_smoke_run_writes_every_output(data_path, tmp_path, fresh_graph, caplog):
+    caplog.set_level("INFO", logger="geo_stego_py")
     config = ExperimentConfig(n_train_points=2000, num_samples=10, num_burnin=20)
     result = run_experiment(data_path, tmp_path, config)
     for name in OUTPUT_FILES:
@@ -20,6 +21,17 @@ def test_smoke_run_writes_every_output(data_path, tmp_path, fresh_graph):
     assert 0.0 <= result["acceptance_rate"] <= 1.0
     table = pd.read_csv(tmp_path / "mse_by_sample.csv")
     assert len(table) == 10
+    starts = [r.getMessage() for r in caplog.records if r.getMessage().startswith("START")]
+    assert starts == [
+        "START loading data",
+        "START building the model and HMC sampling",
+        "START predicting the states",
+        "START predicting the functions",
+        "START statistics and predictions.npz",
+        "START plots",
+        "START predicting the ODE residual",
+        "START MSE by sample",
+    ]
 
 
 def test_cli_refuses_to_overwrite_results(data_path, tmp_path):
@@ -49,3 +61,24 @@ def test_cli_knows_every_output_file():
     from geo_stego_py import cli
 
     assert cli.OUTPUT_FILES == OUTPUT_FILES
+
+
+def test_cli_logs_to_run_log(data_path, tmp_path, monkeypatch):
+    """A failing run still leaves a run.log with the environment and the error."""
+    from geo_stego_py import cli, logs
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("geo_stego_py.pipeline.run_experiment", fail)
+    handlers_before = list(logs.logger.handlers)
+    try:
+        with pytest.raises(RuntimeError):
+            cli.main(["--data", str(data_path), "--out-dir", str(tmp_path)])
+    finally:
+        for handler in set(logs.logger.handlers) - set(handlers_before):
+            logs.logger.removeHandler(handler)
+            handler.close()
+    text = (tmp_path / "run.log").read_text()
+    assert "device: cpu" in text
+    assert "Run failed" in text and "RuntimeError: boom" in text

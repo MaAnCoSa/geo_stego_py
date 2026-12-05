@@ -1,8 +1,15 @@
 # geo_stego_py
 
 Bayesian physics-informed neural networks (B-PINNs) for a two-strain dengue model with
-secondary hosts. From synthetic ODE data, the package infers the transmission rates
-beta_H(t) and beta_M(t) with Hamiltonian Monte Carlo, and quantifies their uncertainty.
+secondary hosts. From time series of the model's 12 states, the package infers the
+transmission rates beta_H(t) and beta_M(t) with Hamiltonian Monte Carlo (HMC), and
+quantifies their uncertainty.
+
+The repository includes an example dataset, `data/solution.csv`: a synthetic solution of
+the model, used in the thesis this package was written for. The default settings were
+tuned for that dataset. You can run the package on any dataset that follows the same
+model (see [Using your own data](#using-your-own-data)), but expect to adjust the settings
+for it (see [Tuning the settings](#tuning-the-settings)).
 
 It ships a simplified, vendored copy of [NeuralUQ](https://github.com/Crunch-UQ4MI/neuraluq)
 as `geo_stego_py.neuraluq`.
@@ -13,7 +20,9 @@ as `geo_stego_py.neuraluq`.
 - Linux or macOS. TensorFlow runs in TF1 compatibility mode, on the CPU by default, so no
   GPU or CUDA is needed. CUDA warnings at start-up are harmless. An NVIDIA GPU can be used
   instead: see [Running on a GPU](#running-on-a-gpu).
-- About 8 GB of free RAM for a full run (it peaks at about 7.6 GB).
+- Enough RAM for your dataset and settings. Memory grows with the number of rows in the
+  dataset and the number of HMC samples (see [Memory and run time](#memory-and-run-time)).
+  For example, the example dataset with the default settings peaks at about 8 GB.
 
 The Python dependencies (NumPy, pandas, Matplotlib, TensorFlow 2.20–2.21, TensorFlow
 Probability 0.25 and tf_keras) are declared in `pyproject.toml` and installed
@@ -21,7 +30,7 @@ automatically by either method below.
 
 ## Installation
 
-1. Clone the repository. The training data, `data/solution.csv` (65 MB), comes with it.
+1. Clone the repository. The example dataset, `data/solution.csv` (65 MB), comes with it.
 
     ```bash
     $ git clone git@github.com:MaAnCoSa/geo_stego_py.git
@@ -66,8 +75,9 @@ it):
 $ geo-stego-py --out-dir results/my_run
 ```
 
-`python -m geo_stego_py --out-dir results/my_run` does the same. A full run takes 11–18
-minutes. Before a full run, a quick smoke run (under a minute) is a good check:
+`python -m geo_stego_py --out-dir results/my_run` does the same. Before a long run, do a
+short one with few points and samples. It checks that everything works and gives a first
+idea of the acceptance rate and the run time:
 
 ```bash
 $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir results/smoke
@@ -75,7 +85,7 @@ $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir 
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--data` | `data/solution.csv` | The synthetic ODE solution |
+| `--data` | `data/solution.csv` | The dataset (see [Using your own data](#using-your-own-data)) |
 | `--out-dir` | `results/run_<timestamp>` | Where the outputs go; created if missing |
 | `--overwrite` | off | Allow writing into a folder that already holds results |
 | `--device` | `cpu` | `cpu` or `gpu`; see [Running on a GPU](#running-on-a-gpu) |
@@ -83,13 +93,18 @@ $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir 
 | `--num-samples` | 200 | HMC samples kept |
 | `--num-burnin` | 300 | HMC burn-in steps, which are discarded |
 
+The defaults are starting points, tuned for the example dataset. The command line only
+exposes the settings above, and always uses the example dataset's ODE constants. To change
+anything else, use Python.
+
 To keep earlier results from being lost, a run stops with an error if `--out-dir`
 already holds results, unless you pass `--overwrite`.
 
 ### From Python
 
 `ExperimentConfig` holds every setting: network layers, prior sigmas, likelihood sigmas,
-HMC parameters and chunk sizes. Change any of them with `dataclasses.replace`:
+HMC parameters and chunk sizes. Its defaults are the values tuned for the example dataset.
+Change any of them with `dataclasses.replace`:
 
 ```python
 import dataclasses
@@ -97,14 +112,87 @@ import dataclasses
 from geo_stego_py.config import ExperimentConfig
 from geo_stego_py.pipeline import run_experiment
 
-config = dataclasses.replace(ExperimentConfig(), num_samples=100)
+config = dataclasses.replace(ExperimentConfig(), num_samples=100, init_time_step=5e-5)
 result = run_experiment("data/solution.csv", "results/my_run", config)
 print(result["acceptance_rate"])
 print(result["functions_summary"])
 ```
 
-The fixed ODE constants are in `geo_stego_py.config.ODE_CONSTANTS`. From Python the
-device comes from the `NEURALUQ_DEVICE` environment variable (see below).
+`run_experiment` also takes the ODE constants, the initial values and the reference
+values, which you need for your own data (see below). From Python, the device comes from
+the `NEURALUQ_DEVICE` environment variable (see [Running on a GPU](#running-on-a-gpu)).
+
+### Using your own data
+
+Your dataset must follow the same model: the 12 states of the two-strain dengue model with
+secondary hosts, the ODE in `geo_stego_py.ode`, and the transmission rates beta_H(t) and
+beta_M(t) as the unknowns.
+
+**File format.** A CSV file with a `time_grid` column and one column per state, named
+exactly `M_s`, `M_I1`, `M_I2`, `S`, `I_1`, `I_2`, `R_s`, `S_m1`, `Y_m1_c`, `Y_m1_h`,
+`R_s_m1` and `z`. The rows must be sorted by time. The first 80% of the rows are used for
+training and the rest is held out to test the forecast; this split is fixed in
+`geo_stego_py.data.train_split_index`. The total host population is taken from the first
+row.
+
+**Model inputs.** Pass your own values to `run_experiment`:
+
+```python
+import dataclasses
+
+from geo_stego_py.config import ExperimentConfig, ODEConstants
+from geo_stego_py.pipeline import run_experiment
+
+constants = ODEConstants(
+    Lambda_M=..., Lambda_S=..., Lambda_S_m1=..., b=..., mu_M=..., mu_H=...,
+    alpha_c=..., alpha_h=..., sigma=..., p=..., theta=...,
+)
+initial_values = {"beta_H": ..., "beta_M": ...}     # where the HMC chain starts
+reference_values = {"beta_H": ..., "beta_M": ...}   # drawn as lines in the plots
+config = dataclasses.replace(ExperimentConfig(), scale=..., input_scale=...)
+
+run_experiment("data/my_data.csv", "results/my_data_run", config,
+               constants=constants, initial_values=initial_values,
+               reference_values=reference_values)
+```
+
+- `constants` are the fixed parameters of the ODE. They are never inferred, so they must
+  be right for your data. The defaults (`ODE_CONSTANTS`) were regressed from the example
+  dataset.
+- `initial_values` are the starting values of beta_H(t) and beta_M(t). Each network's
+  output is anchored at its initial value, so choose values of the right order of
+  magnitude.
+- `reference_values` are only used for the reference lines in the plots and the summary
+  table. If you don't know the true values, pass your best estimate, such as the initial
+  values.
+
+### Tuning the settings
+
+The defaults in `ExperimentConfig` are the values that worked for the example dataset.
+For another dataset, or to improve on the example results, expect to change them. Start
+from a short run, look at the acceptance rate in the log and at the plots, adjust, and
+repeat with longer runs.
+
+| Setting | Default | What to consider |
+|---|---|---|
+| `scale` | 1e5 | The states are divided by it. Choose it so that the scaled states are of order 1. |
+| `input_scale` | 0.01 | Time is multiplied by it before entering the networks. Choose it so that the scaled times are of order 1. The example's times run from 27 to 53. |
+| `n_train_points` | 10000 | Points taken from the training range. The log-likelihood sums over every point, so more points make the posterior sharper and need a smaller HMC step. |
+| `layers_u` | (1, 20, 20, 12) | The state network. The first and last sizes must stay 1 and 12. |
+| `layers_functions` | (1, 20, 1) | The beta_H(t) and beta_M(t) networks. The first and last sizes must stay 1. |
+| `prior_sigma_u`, `prior_sigma_functions` | 0.5, 1.0 | Prior std of the network weights. |
+| `noise` | 0.1 | Data likelihood: each state's sigma is `noise` times its std in the training data. Raise it for noisy data. |
+| `pde_sigma`, `pde_sigma_f10` | 0.02, 0.0005 | ODE likelihood sigmas: one for every equation, and a tighter one for f10 (Y_m1_h). Smaller values enforce the ODE more strictly. |
+| `num_samples` | 200 | HMC samples kept. More samples give better statistics, but cost time and memory. |
+| `num_burnin` | 300 | HMC steps discarded at the start. The step size adapts during the first 80% of them. |
+| `init_time_step` | 1e-4 | Starting HMC step size. If the acceptance rate is near 0, lower it, or use fewer training points. |
+| `leapfrog_step` | 50 | Leapfrog steps per HMC step. More steps explore further per sample, but cost time. |
+| `seed` | 666 | Random seed. Runs with the same seed can still differ slightly. |
+| `function_stride` | 100 | beta_H(t) and beta_M(t) are evaluated on every 100th time point. |
+| `state_chunk_size`, `residual_chunk_size` | 20000, 2000 | Points predicted at once. Lower them to save memory; the results don't change. |
+
+An acceptance rate of roughly 0.6–0.8 is a common target for HMC. For the example
+dataset, the defaults give 0.39–0.47.
 
 ### Running on a GPU
 
@@ -140,9 +228,10 @@ With `gpu`, `CUDA_VISIBLE_DEVICES` is left alone, so a cluster scheduler's choic
 GPUs is kept. With `cpu` (the default), it is set to `-1`, which hides every GPU.
 
 A GPU isn't automatically faster here. HMC runs its gradient evaluations one after
-another, and with the default settings each one is small (a 20-unit network on 10,000
-points), so the GPU stays mostly idle. It pays off with more training points, bigger
-networks, and in the prediction step. Time a short run on both devices before choosing.
+another. When each one is small, as with the default settings (a 20-unit network on 10,000
+points), the GPU stays mostly idle. It pays off with more training points, bigger networks,
+and in the prediction step. Time a short run on both devices with your own settings before
+choosing.
 
 ### Outputs
 
@@ -157,13 +246,75 @@ Each run writes these files to its output folder:
 | `M_s_test.png` | Susceptible mosquitoes M_s |
 | `mse_by_sample.csv`, `.png` | Data MSE (training and held-out) and ODE residual MSE for each HMC sample |
 | `predictions.npz` | Every prediction, so you can redraw plots without sampling again |
+| `run.log` | The progress log (command-line runs only; see below) |
+
+### Progress log
+
+A command-line run logs each step to stderr and to `run.log` in the output folder. Every
+line shows the time and the process's current and peak memory:
+
+```text
+2026-12-05 05:35:42 | mem  1.15 GB (peak  1.17) | START predicting the states
+2026-12-05 05:35:43 | mem  1.19 GB (peak  1.19) | states chunk 1/14: points 0-20000
+```
+
+The log starts with the machine, the software versions, the device, the job's memory
+limit and the Slurm settings. It then lists the settings of the run. Each step logs
+`START`, then `DONE` with its duration, or `FAILED` if it raised an error. HMC sampling
+can't report progress while it runs, so nothing new appears during that step. If a job is
+killed, the last `START` line shows the step that was running, and the memory column shows
+how close the run was to the limit.
+
+### Memory and run time
+
+Both depend on the dataset and the settings, so measure them with a short run before a
+long one. The `run.log` of a run shows the peak memory and the duration of every step.
+
+Memory is dominated by the state predictions, which take
+`num_samples × rows in the dataset × 12 × 4` bytes. The statistics step briefly needs
+about as much again. Run time is dominated by HMC sampling, which grows with
+`num_burnin + num_samples`, `leapfrog_step` and `n_train_points`.
+
+For example, the example dataset (280,000 rows) with the default settings:
+
+| | Example value |
+|---|---|
+| Peak memory | about 7.6 GB |
+| State predictions | 2.7 GB (200 samples) |
+| HMC sampling | 10–15 minutes on 4 CPU cores |
+| Whole run | 11–18 minutes |
+| Acceptance rate | 0.39–0.47 |
+
+### Running on a Slurm cluster
+
+Request more memory than your run's peak. Many clusters give far less by default, and
+Slurm kills a job that exceeds its request (`oom_kill event`). Measure the peak with a
+short run first, or use the formula above. The script below requests 16 GB, which fits
+the example dataset with the default settings. Adjust `--mem`, `--time` and the run's
+options to your own case.
+
+```bash
+#!/bin/bash
+#SBATCH --job-name=geo-stego
+#SBATCH --time=01:00:00
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=16G
+#SBATCH --output=slurm-%j.out
+
+cd "$SLURM_SUBMIT_DIR"          # the repository root
+source .venv/bin/activate
+geo-stego-py --out-dir "results/run_$SLURM_JOB_ID"
+```
+
+After a job ends, `sacct -j <job id> --format=JobID,State,Elapsed,ReqMem,MaxRSS` shows
+how much memory it requested and how much it used.
 
 ## Layout
 
 | Module | Contents |
 |---|---|
-| `config` | State names, the fixed ODE constants, initial and reference values, `ExperimentConfig` |
-| `data` | Loading `solution.csv`, the 80% train split, thinning and scaling |
+| `config` | State names, `ODEConstants`, `ExperimentConfig`, and the defaults for the example dataset |
+| `data` | Loading a dataset, the 80% train split, thinning and scaling |
 | `ode` | The 13 ODE residuals |
 | `model` | Processes, likelihoods and the HMC sampler |
 | `predict` | Chunked predictions and summaries |
@@ -208,14 +359,43 @@ $ pytest                   # also a short end-to-end HMC run (~1 min)
 $ GEO_STEGO_RESULTS=results/my_run pytest tests/test_pipeline.py   # compare a full run to the baseline
 ```
 
+The baseline test only applies to the example dataset with the default settings. It
+checks that code changes don't change the results.
+
 ## Contributing
 
 Interested in contributing? Check out the contributing guidelines. Please note that this project is released with a Code of Conduct. By contributing to this project, you agree to abide by its terms.
 
 ## License
 
-`geo_stego_py` was created by Manuel Cota. It is licensed under the terms of the MIT license.
+`geo_stego_py` was created by Manuel Cota. It is licensed under the terms of the MIT license,
+except for `src/geo_stego_py/neuraluq/`. That folder is a modified copy of NeuralUQ, which
+belongs to its authors: the MIT license doesn't cover it. NeuralUQ's repository doesn't
+state a license.
 
 ## Credits
+
+The Bayesian inference in `geo_stego_py` is done by a modified copy of
+[NeuralUQ](https://github.com/Crunch-UQ4MI/neuraluq), by Zongren Zou, Xuhui Meng,
+Apostolos F. Psaros and George Em Karniadakis (Brown University). The changes are listed in
+[Differences from NeuralUQ](#differences-from-neuraluq). If you use this package in your
+work, please cite NeuralUQ:
+
+> Z. Zou, X. Meng, A. F. Psaros and G. E. Karniadakis. NeuralUQ: A comprehensive library
+> for uncertainty quantification in neural differential equations and operators. *SIAM
+> Review* 66(1), 161–190 (2024). https://doi.org/10.1137/22M1518189
+
+```bibtex
+@article{zou2024neuraluq,
+  title={NeuralUQ: A Comprehensive Library for Uncertainty Quantification in Neural Differential Equations and Operators},
+  author={Zou, Zongren and Meng, Xuhui and Psaros, Apostolos F and Karniadakis, George E},
+  journal={SIAM Review},
+  volume={66},
+  number={1},
+  pages={161--190},
+  year={2024},
+  publisher={SIAM}
+}
+```
 
 `geo_stego_py` was created with [`cookiecutter`](https://cookiecutter.readthedocs.io/en/latest/) and the `py-pkgs-cookiecutter` [template](https://github.com/py-pkgs/py-pkgs-cookiecutter).

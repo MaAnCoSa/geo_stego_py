@@ -38,6 +38,15 @@ def test_predict_in_chunks_matches_one_call(model_and_samples):
         np.testing.assert_allclose(c, w, rtol=1e-6, atol=0)
 
 
+def test_predict_in_chunks_logs_each_chunk(model_and_samples, caplog):
+    caplog.set_level("INFO", logger="geo_stego_py")
+    model, samples, processes = model_and_samples
+    t = np.linspace(27, 53, 25, dtype=np.float32).reshape([-1, 1])
+    predict_in_chunks(model, t, samples, processes, chunk_size=10, label="states")
+    messages = [r.getMessage() for r in caplog.records]
+    assert [m.split(":")[0] for m in messages] == ["states chunk 1/3", "states chunk 2/3", "states chunk 3/3"]
+
+
 def test_predict_in_chunks_with_ode_residual(model_and_samples):
     model, samples, processes = model_and_samples
     t = np.linspace(27, 53, 21, dtype=np.float32).reshape([-1, 1])

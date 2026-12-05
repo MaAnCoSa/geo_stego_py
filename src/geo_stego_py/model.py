@@ -4,6 +4,7 @@ import numpy as np
 
 from . import neuraluq as neuq
 from .config import INITIAL_VALUES, ODE_CONSTANTS
+from .logs import logger
 from .neuraluq import variables as neuq_vars
 from .neuraluq.config import tf
 from .ode import sird
@@ -119,8 +120,15 @@ def build_and_sample(training, config, initial_values=INITIAL_VALUES, constants=
     Returns the processes, the samples, the model and the acceptance rate.
     """
     model, processes = build_model(training, config, initial_values, constants)
+    logger.info("Model built; compiling HMC")
     model.compile(make_hmc(config))
+    steps = config.num_burnin + config.num_samples
+    logger.info(
+        f"HMC sampling: {steps} steps ({config.num_burnin} burn-in) x {config.leapfrog_step} "
+        f"leapfrog steps on {len(training.t_train)} points. No progress is shown until it ends."
+    )
     samples, results = model.run()
     acceptance_rate = float(np.mean(results))
     print("Acceptance rate: ", acceptance_rate)
+    logger.info(f"HMC finished; acceptance rate {acceptance_rate:.3f}")
     return processes, samples, model, acceptance_rate
