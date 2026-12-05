@@ -2,6 +2,19 @@
 
 <!--next-version-placeholder-->
 
+## Unreleased
+
+- Split the single script into the modules `config`, `data`, `ode`, `model`, `predict`,
+  `plotting`, `pipeline` and `cli`, with a `geo-stego-py` command. The model is unchanged.
+- The vendored NeuraLUQ is imported as `geo_stego_py.neuraluq`, so the NeuralUQ from pip is
+  never picked up by accident. Removed its leftover `setup.py`.
+- Declared the dependencies in `pyproject.toml`; removed `requirements.txt`.
+- Data and output paths are arguments; outputs go to `results/`, which git ignores.
+- Tests for the data split, the ODE residual, the output transforms, chunked prediction,
+  the summaries, and an end-to-end run.
+- `M_s_test.png` uses the same colours as the other figures (data C0, prediction C1).
+- Moved the unused data files to `data/unused/`.
+
 ## v0.1.0 (09/10/2025)
 
 - First release of `geo_stego_py`!

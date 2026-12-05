@@ -140,3 +140,5 @@ dmypy.json
 
 # MacOS
 .DS_Store
+# Run outputs (kept on disk, not in git)
+results/

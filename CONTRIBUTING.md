@@ -63,7 +63,13 @@ Ready to contribute? Here's how to set up `geo_stego_py` for local development.
     $ git checkout -b name-of-your-bugfix-or-feature
     ```
 
-5. When you're done making changes, check that your changes conform to any code formatting requirements and pass any tests.
+5. When you're done making changes, check that your changes conform to any code formatting requirements and pass the tests:
+
+    ```console
+    $ pytest -m "not slow"   # then `pytest` for the end-to-end run
+    ```
+
+    Write the test first. Don't change `src/geo_stego_py/neuraluq/`: it's a vendored copy.
 
 6. Commit your changes and open a pull request.
 
