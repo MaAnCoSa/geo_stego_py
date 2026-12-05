@@ -69,7 +69,9 @@ Ready to contribute? Here's how to set up `geo_stego_py` for local development.
     $ pytest -m "not slow"   # then `pytest` for the end-to-end run
     ```
 
-    Write the test first. Don't change `src/geo_stego_py/neuraluq/`: it's a vendored copy.
+    Write the test first. `src/geo_stego_py/neuraluq/` is a vendored copy of NeuralUQ: change it
+    only when there's no other way, mark the change with a `geo_stego_py change` comment, and
+    add it to the "Differences from NeuralUQ" table in the README.
 
 6. Commit your changes and open a pull request.
 

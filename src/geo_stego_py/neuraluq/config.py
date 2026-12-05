@@ -36,9 +36,14 @@ def set_backend(backend_name="tensroflow.compat.v1"):
 
 
 def set_device(device_name="cpu"):
-    # TODO: support GPU
+    # geo_stego_py change: "gpu" added. TensorFlow reads CUDA_VISIBLE_DEVICES when it
+    # first creates its devices, not on import, so this works after `import tensorflow`.
     if device_name == "cpu":
         os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+    elif device_name == "gpu":
+        # Leave CUDA_VISIBLE_DEVICES as it is: every GPU, or the ones a cluster
+        # scheduler assigned to the job.
+        pass
     else:
         raise ValueError("Device {} is not supported.".format(device_name))
 
@@ -62,7 +67,9 @@ dtype_name = "float32"
 tf = set_backend(backend_name)
 tfp = tfp
 dtype = set_dtype(dtype_name)
-# TODO: support gpu and user-specified device
 # From our experience, sampling methods like HMC run much faster in cpu than in gpu.
 # For stability, we recommand setting device to be cpu.
-set_device("cpu")
+# geo_stego_py change: the device comes from the NEURALUQ_DEVICE environment variable
+# ("cpu" or "gpu"); it is "cpu" when the variable is not set.
+device_name = os.environ.get("NEURALUQ_DEVICE", "cpu").lower()
+set_device(device_name)
