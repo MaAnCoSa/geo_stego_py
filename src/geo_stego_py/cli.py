@@ -8,23 +8,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .config import ExperimentConfig
+from .config import INFERABLE_CONSTANTS, ExperimentConfig, output_files
 from .logs import environment_summary, logger, memory_usage_gb, setup_logging
-
-# Every output file of a run; kept in sync with pipeline.OUTPUT_FILES by the tests. It is
-# repeated here because importing the pipeline imports NeuraLUQ, which fixes the device.
-OUTPUT_FILES = (
-    "predictions.npz",
-    "functions_summary.csv",
-    "beta_H.png",
-    "beta_M.png",
-    "comparison_grid.png",
-    "infected_sum.png",
-    "M_s_test.png",
-    "mse_by_sample.csv",
-    "mse_by_sample.png",
-)
-
 
 def parse_args(argv=None):
     defaults = ExperimentConfig()
@@ -40,10 +25,26 @@ def parse_args(argv=None):
                         help="allow writing into a folder that already has results")
     parser.add_argument("--device", choices=["cpu", "gpu"], default="cpu",
                         help="where TensorFlow runs (default: %(default)s)")
+    parser.add_argument("--infer", nargs="+", choices=INFERABLE_CONSTANTS, default=[],
+                        metavar="NAME",
+                        help="ODE constants to infer as functions of time, besides beta_H and "
+                             f"beta_M: any of {', '.join(INFERABLE_CONSTANTS)} "
+                             "(default: none; they stay fixed)")
     parser.add_argument("--n-train-points", type=int, default=defaults.n_train_points)
     parser.add_argument("--num-samples", type=int, default=defaults.num_samples)
     parser.add_argument("--num-burnin", type=int, default=defaults.num_burnin)
     return parser, parser.parse_args(argv)
+
+
+def build_config(args):
+    """The ExperimentConfig given by the command-line arguments."""
+    return dataclasses.replace(
+        ExperimentConfig(),
+        n_train_points=args.n_train_points,
+        num_samples=args.num_samples,
+        num_burnin=args.num_burnin,
+        inferred_constants=tuple(args.infer),
+    )
 
 
 def select_device(device):
@@ -75,7 +76,8 @@ def report_gpus():
 def main(argv=None):
     parser, args = parse_args(argv)
     out_dir = args.out_dir or Path("results") / datetime.now().strftime("run_%Y-%m-%d_%H%M")
-    existing = [name for name in OUTPUT_FILES if (out_dir / name).exists()]
+    config = build_config(args)
+    existing = [name for name in output_files(config.function_names()) if (out_dir / name).exists()]
     if existing and not args.overwrite:
         parser.error(f"{out_dir} already has results ({', '.join(existing)}); "
                      "back them up or pass --overwrite")
@@ -95,12 +97,6 @@ def main(argv=None):
     if args.device == "gpu":
         report_gpus()
 
-    config = dataclasses.replace(
-        ExperimentConfig(),
-        n_train_points=args.n_train_points,
-        num_samples=args.num_samples,
-        num_burnin=args.num_burnin,
-    )
     try:
         result = run_experiment(args.data, out_dir, config)
     except Exception:

@@ -11,6 +11,9 @@
 - GPU support: `--device gpu` on the command line, or `NEURALUQ_DEVICE=gpu`. The CPU stays the
   default. This changes the vendored NeuraLUQ's `config.py`; the README's "Differences from
   NeuralUQ" section lists every change to the copy.
+- theta, alpha_c and alpha_h can be inferred as functions of time, like the betas:
+  `--infer theta alpha_c alpha_h`, or `ExperimentConfig.inferred_constants`. By default
+  only the betas are inferred, so default runs are unchanged.
 - Progress logging: each step of a run is logged with its duration and the process's
   memory, to stderr and to `run.log` in the output folder, together with the machine,
   device and Slurm settings. Stdout is line-buffered, so the output survives a killed job.

@@ -3,7 +3,9 @@
 Bayesian physics-informed neural networks (B-PINNs) for a two-strain dengue model with
 secondary hosts. From time series of the model's 12 states, the package infers the
 transmission rates beta_H(t) and beta_M(t) with Hamiltonian Monte Carlo (HMC), and
-quantifies their uncertainty.
+quantifies their uncertainty. Optionally, it also infers theta, alpha_c and alpha_h,
+which are otherwise fixed constants of the ODE (see
+[Inferring theta and the alphas](#inferring-theta-and-the-alphas)).
 
 The repository includes an example dataset, `data/solution.csv`: a synthetic solution of
 the model, used in the thesis this package was written for. The default settings were
@@ -89,6 +91,7 @@ $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir 
 | `--out-dir` | `results/run_<timestamp>` | Where the outputs go; created if missing |
 | `--overwrite` | off | Allow writing into a folder that already holds results |
 | `--device` | `cpu` | `cpu` or `gpu`; see [Running on a GPU](#running-on-a-gpu) |
+| `--infer` | none | ODE constants to infer as well as the betas: any of `theta`, `alpha_c`, `alpha_h` |
 | `--n-train-points` | 10000 | Training points, taken from the first 80% of the time range |
 | `--num-samples` | 200 | HMC samples kept |
 | `--num-burnin` | 300 | HMC burn-in steps, which are discarded |
@@ -122,6 +125,50 @@ print(result["functions_summary"])
 values, which you need for your own data (see below). From Python, the device comes from
 the `NEURALUQ_DEVICE` environment variable (see [Running on a GPU](#running-on-a-gpu)).
 
+### Inferring theta and the alphas
+
+By default, only beta_H(t) and beta_M(t) are inferred, and every other parameter of the
+ODE is fixed at its value in `ODE_CONSTANTS`. With `--infer`, any of `theta`, `alpha_c`
+and `alpha_h` is inferred too, the same way as the betas: as a small neural network of
+time, with its own starting value and a reference line in the plots.
+
+```bash
+$ geo-stego-py --infer theta alpha_c alpha_h --out-dir results/five_functions
+```
+
+From Python, set `inferred_constants` in `ExperimentConfig`:
+
+```python
+config = dataclasses.replace(ExperimentConfig(), inferred_constants=("theta", "alpha_c", "alpha_h"))
+```
+
+| Function | Starting value (`INITIAL_VALUES`) | Reference (`REFERENCE_VALUES`) | Output |
+|---|---|---|---|
+| beta_H | 0.95 | 0.0403569 | positive |
+| beta_M | 0.01503 | 0.0189560 | positive |
+| theta | 0.05 | 0.112116 | between 0 and 1 |
+| alpha_c | 1.1655 | 0.83432462 | positive |
+| alpha_h | 1.1655 | 0.76889649 | positive |
+
+The references are the example dataset's values. The alphas start at a literature value
+(1.1655) rather than at their reference, so the run has to find the reference on its
+own.
+
+Things to expect:
+
+- **Run time.** Each extra function adds about 3% to the sampling time, so all three add
+  about 9%. The functions' networks are small; nearly all the time goes into the state
+  network.
+- **Short runs.** With the inferred constants starting far from their true values, short
+  runs often accept no proposals at all (acceptance rate 0), because the step size has no
+  time to adapt. The smoke-run command above gives 0 with `--infer theta alpha_c alpha_h`.
+  Use a few hundred burn-in steps or more before judging the results.
+- **What can be recovered.** In an earlier run on the example dataset that inferred all
+  three (and also p), alpha_c was recovered (0.836 against 0.834), but alpha_h (0.572
+  against 0.769) and theta (0.085 against 0.112) were not. Both act mainly through the
+  equation for Y_m1_h (f10), whose terms are very small. The tighter likelihood sigma for
+  f10 (`pde_sigma_f10`) was tuned for this case.
+
 ### Using your own data
 
 Your dataset must follow the same model: the 12 states of the two-strain dengue model with
@@ -150,16 +197,18 @@ constants = ODEConstants(
 initial_values = {"beta_H": ..., "beta_M": ...}     # where the HMC chain starts
 reference_values = {"beta_H": ..., "beta_M": ...}   # drawn as lines in the plots
 config = dataclasses.replace(ExperimentConfig(), scale=..., input_scale=...)
+# To also infer theta, alpha_c or alpha_h, add inferred_constants=(...) to the config,
+# and an entry for each one to initial_values and reference_values.
 
 run_experiment("data/my_data.csv", "results/my_data_run", config,
                constants=constants, initial_values=initial_values,
                reference_values=reference_values)
 ```
 
-- `constants` are the fixed parameters of the ODE. They are never inferred, so they must
-  be right for your data. The defaults (`ODE_CONSTANTS`) were regressed from the example
+- `constants` are the fixed parameters of the ODE. Those you don't infer must be right
+  for your data; for those you do infer, the value in `constants` is ignored. The defaults (`ODE_CONSTANTS`) were regressed from the example
   dataset.
-- `initial_values` are the starting values of beta_H(t) and beta_M(t). Each network's
+- `initial_values` are the starting values of the inferred functions. Each network's
   output is anchored at its initial value, so choose values of the right order of
   magnitude.
 - `reference_values` are only used for the reference lines in the plots and the summary
@@ -179,7 +228,7 @@ repeat with longer runs.
 | `input_scale` | 0.01 | Time is multiplied by it before entering the networks. Choose it so that the scaled times are of order 1. The example's times run from 27 to 53. |
 | `n_train_points` | 10000 | Points taken from the training range. The log-likelihood sums over every point, so more points make the posterior sharper and need a smaller HMC step. |
 | `layers_u` | (1, 20, 20, 12) | The state network. The first and last sizes must stay 1 and 12. |
-| `layers_functions` | (1, 20, 1) | The beta_H(t) and beta_M(t) networks. The first and last sizes must stay 1. |
+| `layers_functions` | (1, 20, 1) | The network of each inferred function (the betas, and theta or the alphas if inferred). The first and last sizes must stay 1. |
 | `prior_sigma_u`, `prior_sigma_functions` | 0.5, 1.0 | Prior std of the network weights. |
 | `noise` | 0.1 | Data likelihood: each state's sigma is `noise` times its std in the training data. Raise it for noisy data. |
 | `pde_sigma`, `pde_sigma_f10` | 0.02, 0.0005 | ODE likelihood sigmas: one for every equation, and a tighter one for f10 (Y_m1_h). Smaller values enforce the ODE more strictly. |
@@ -188,7 +237,8 @@ repeat with longer runs.
 | `init_time_step` | 1e-4 | Starting HMC step size. If the acceptance rate is near 0, lower it, or use fewer training points. |
 | `leapfrog_step` | 50 | Leapfrog steps per HMC step. More steps explore further per sample, but cost time. |
 | `seed` | 666 | Random seed. Runs with the same seed can still differ slightly. |
-| `function_stride` | 100 | beta_H(t) and beta_M(t) are evaluated on every 100th time point. |
+| `inferred_constants` | () | ODE constants to infer as well as the betas; see [Inferring theta and the alphas](#inferring-theta-and-the-alphas). |
+| `function_stride` | 100 | The inferred functions are evaluated on every 100th time point. |
 | `state_chunk_size`, `residual_chunk_size` | 20000, 2000 | Points predicted at once. Lower them to save memory; the results don't change. |
 
 An acceptance rate of roughly 0.6–0.8 is a common target for HMC. For the example
@@ -239,8 +289,8 @@ Each run writes these files to its output folder:
 
 | File | Contents |
 |---|---|
-| `functions_summary.csv` | Mean, range and std of beta_H(t) and beta_M(t) over the training and held-out ranges, with their initial and reference values |
-| `beta_H.png`, `beta_M.png` | Each inferred function with a ±2 std band and its reference value |
+| `functions_summary.csv` | Mean, range and std of each inferred function over the training and held-out ranges, with its initial and reference values |
+| `beta_H.png`, `beta_M.png`, and `theta.png`, `alpha_c.png`, `alpha_h.png` when inferred | Each inferred function with a ±2 std band and its reference value |
 | `comparison_grid.png` | All 12 states, data against prediction |
 | `infected_sum.png` | I_1 + I_2 + Y_m1_c |
 | `M_s_test.png` | Susceptible mosquitoes M_s |
@@ -271,9 +321,12 @@ Both depend on the dataset and the settings, so measure them with a short run be
 long one. The `run.log` of a run shows the peak memory and the duration of every step.
 
 Memory is dominated by the state predictions, which take
-`num_samples × rows in the dataset × 12 × 4` bytes. The statistics step briefly needs
-about as much again. Run time is dominated by HMC sampling, which grows with
-`num_burnin + num_samples`, `leapfrog_step` and `n_train_points`.
+`num_samples × rows in the dataset × 12 × 4` bytes. While they are joined from their
+chunks, two copies exist at once, so the peak is about twice that, plus about 2.5 GB.
+For the example dataset this is about 2.5 GB + 27 MB per sample. HMC sampling itself
+needs much less. Run time is dominated by HMC sampling, which grows with
+`num_burnin + num_samples`, `leapfrog_step` and `n_train_points`, and by about 3% for
+each function inferred besides the betas.
 
 For example, the example dataset (280,000 rows) with the default settings:
 
@@ -313,7 +366,7 @@ how much memory it requested and how much it used.
 
 | Module | Contents |
 |---|---|
-| `config` | State names, `ODEConstants`, `ExperimentConfig`, and the defaults for the example dataset |
+| `config` | State names, `ODEConstants`, `ExperimentConfig`, which constants can be inferred, and the defaults for the example dataset |
 | `data` | Loading a dataset, the 80% train split, thinning and scaling |
 | `ode` | The 13 ODE residuals |
 | `model` | Processes, likelihoods and the HMC sampler |

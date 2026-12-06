@@ -5,7 +5,13 @@ from pathlib import Path
 import numpy as np
 
 from . import plotting
-from .config import INITIAL_VALUES, ODE_CONSTANTS, REFERENCE_VALUES, STATE_NAMES, ExperimentConfig
+from .config import (
+    INITIAL_VALUES,
+    ODE_CONSTANTS,
+    REFERENCE_VALUES,
+    STATE_NAMES,
+    ExperimentConfig,
+)
 from .data import load_data, make_training_set
 from .logs import logger, stage
 from .model import build_and_sample, residual_fn
@@ -18,18 +24,6 @@ from .predict import (
     state_statistics,
 )
 
-FUNCTION_NAMES = ("beta_H", "beta_M")
-OUTPUT_FILES = (
-    "predictions.npz",
-    "functions_summary.csv",
-    *(f"{name}.png" for name in FUNCTION_NAMES),
-    "comparison_grid.png",
-    "infected_sum.png",
-    "M_s_test.png",
-    "mse_by_sample.csv",
-    "mse_by_sample.png",
-)
-
 
 def run_experiment(
     data_path,
@@ -39,7 +33,7 @@ def run_experiment(
     initial_values=INITIAL_VALUES,
     reference_values=REFERENCE_VALUES,
 ):
-    """Runs the whole pipeline and writes every file in OUTPUT_FILES to `out_dir`.
+    """Runs the whole pipeline and writes every file in `config.output_files` to `out_dir`.
 
     Each step is logged with its duration and memory use (see `logs`). Returns a dict
     with the acceptance rate, the functions summary and the MSE table.
@@ -47,8 +41,10 @@ def run_experiment(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     scale = config.scale
+    function_names = config.function_names()
     logger.info(f"Output folder: {out_dir.resolve()}")
     logger.info(f"Settings: {config}")
+    logger.info(f"Inferred functions: {', '.join(function_names)}")
 
     with stage("loading data"):
         dataset = load_data(data_path)
@@ -76,7 +72,7 @@ def run_experiment(
     with stage("predicting the functions"):
         t_functions = t_test[::config.function_stride]
         function_preds = dict(
-            zip(FUNCTION_NAMES, model.predict(t_functions, samples, processes[1:], pde_fn=None))
+            zip(function_names, model.predict(t_functions, samples, processes[1:], pde_fn=None))
         )
 
     with stage("statistics and predictions.npz"):
@@ -110,7 +106,7 @@ def run_experiment(
         print(functions_table.to_string(index=False))
 
     with stage("plots"):
-        for name in FUNCTION_NAMES:
+        for name in function_names:
             plotting.plot_function(
                 out_dir / f"{name}.png", name, t_functions, function_mu[name], function_std[name],
                 reference_values[name], initial_values[name], t_train_end,
@@ -131,7 +127,7 @@ def run_experiment(
     with stage("predicting the ODE residual"):
         f_pred = predict_in_chunks(
             model, training.t_f_train, samples, processes,
-            pde_fn=residual_fn(training.N, scale, constants),
+            pde_fn=residual_fn(training.N, scale, constants, config),
             chunk_size=config.residual_chunk_size, label="ODE residual",
         )[0]
 

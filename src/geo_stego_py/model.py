@@ -3,7 +3,7 @@
 import numpy as np
 
 from . import neuraluq as neuq
-from .config import INITIAL_VALUES, ODE_CONSTANTS
+from .config import FRACTION_FUNCTIONS, INITIAL_VALUES, ODE_CONSTANTS
 from .logs import logger
 from .neuraluq import variables as neuq_vars
 from .neuraluq.config import tf
@@ -38,11 +38,20 @@ def anchored_softplus(value):
     return lambda x: value * tf.math.softplus(x) / softplus_0
 
 
-def build_processes(u_train, config, initial_values=INITIAL_VALUES):
-    """The state network u(t) and the networks beta_H(t) and beta_M(t).
+def anchored_sigmoid(value):
+    """Output in (0, 1), equal to `value` when the network's output is 0.
 
-    Returns the processes, in the order [u, beta_H, beta_M], and the per-channel scale
-    of the state network's output.
+    For inferred functions that are fractions, such as theta.
+    """
+    logit = np.log(value / (1.0 - value))
+    return lambda x: tf.math.sigmoid(logit + x)
+
+
+def build_processes(u_train, config, initial_values=INITIAL_VALUES):
+    """The state network u(t) and one network per inferred function.
+
+    Returns the processes, in the order [u, *config.function_names()], and the
+    per-channel scale of the state network's output.
     """
     input_scaling = lambda inputs: scaling(inputs, a=config.input_scale)
     channel_scale = np.maximum(np.std(u_train, axis=0), 1e-6).astype(np.float32)
@@ -61,19 +70,22 @@ def build_processes(u_train, config, initial_values=INITIAL_VALUES):
             surrogate=neuq.surrogates.FNN(
                 layers=layers_functions,
                 input_transform=input_scaling,
-                output_transform=anchored_softplus(initial_values[name]),
+                output_transform=(
+                    anchored_sigmoid(initial_values[name]) if name in FRACTION_FUNCTIONS
+                    else anchored_softplus(initial_values[name])
+                ),
             ),
             prior=neuq_vars.fnn.Samplable(
                 layers=layers_functions, mean=0, sigma=config.prior_sigma_functions
             ),
         )
-        for name in ("beta_H", "beta_M")
+        for name in config.function_names()
     ]
     return [process_u] + function_processes, channel_scale
 
 
 def build_model(training, config, initial_values=INITIAL_VALUES, constants=ODE_CONSTANTS):
-    """The model: priors on the three networks, a data likelihood and an ODE likelihood."""
+    """The model: priors on the networks, a data likelihood and an ODE likelihood."""
     processes, channel_scale = build_processes(training.u_train, config, initial_values)
     # scaled_softplus starts each channel near its own scale, so a per-channel sigma tied
     # to the channel's own std doesn't explode at initialization, and preserves the
@@ -87,7 +99,7 @@ def build_model(training, config, initial_values=INITIAL_VALUES, constants=ODE_C
         inputs=training.t_f_train,
         targets=training.f_train,
         processes=processes,
-        pde=residual_fn(training.N, config.scale, constants),
+        pde=residual_fn(training.N, config.scale, constants, config),
         sigma=config.pde_sigmas(),
     )
     model = neuq.models.Model(
@@ -97,9 +109,18 @@ def build_model(training, config, initial_values=INITIAL_VALUES, constants=ODE_C
     return model, processes
 
 
-def residual_fn(N, scale, constants=ODE_CONSTANTS):
-    """The ODE residual as a function of (t, u, beta_H, beta_M)."""
-    return lambda *args: sird(*args, N=N, scale=scale, constants=constants)
+def residual_fn(N, scale, constants=ODE_CONSTANTS, config=None):
+    """The ODE residual as a function of (t, u, *functions).
+
+    `functions` are the outputs of the function networks, in the order of
+    `config.function_names()` (beta_H and beta_M when `config` is None).
+    """
+    names = ("beta_H", "beta_M") if config is None else config.function_names()
+
+    def residual(t, u, *functions):
+        return sird(t, u, N=N, scale=scale, constants=constants, **dict(zip(names, functions)))
+
+    return residual
 
 
 def make_hmc(config):

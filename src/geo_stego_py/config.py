@@ -40,14 +40,41 @@ class ODEConstants:
 
 ODE_CONSTANTS = ODEConstants()
 
+# beta_H(t) and beta_M(t) are always inferred. These ODE constants can be inferred too,
+# each as a function of time, instead of being fixed at their ODE_CONSTANTS value.
+INFERABLE_CONSTANTS = ("theta", "alpha_c", "alpha_h")
+# Inferred functions bounded in (0, 1), rather than only positive.
+FRACTION_FUNCTIONS = ("theta",)
+
 # Inferred functions: these are only the starting values of the HMC chain, and the
-# anchors of the networks' outputs.
-INITIAL_VALUES = {"beta_H": 0.95, "beta_M": 0.01503}
+# anchors of the networks' outputs. alpha_c and alpha_h start at the literature value,
+# not at the regressed ones, as in the six-function run of 2026-11-27.
+INITIAL_VALUES = {
+    "beta_H": 0.95, "beta_M": 0.01503,
+    "theta": 0.05, "alpha_c": 1.1655, "alpha_h": 1.1655,
+}
 
 # Values regressed from solution.csv, used only as reference lines to judge the estimates,
 # never by the sampler. The ODE only contains beta * b / N_H, so the betas are conditional
 # on b=21.875 (the data fixes beta_H*b=0.88281 and beta_M*b=0.41466).
-REFERENCE_VALUES = {"beta_H": 0.0403569, "beta_M": 0.0189560}
+REFERENCE_VALUES = {
+    "beta_H": 0.0403569, "beta_M": 0.0189560,
+    "theta": ODE_CONSTANTS.theta, "alpha_c": ODE_CONSTANTS.alpha_c, "alpha_h": ODE_CONSTANTS.alpha_h,
+}
+
+
+def output_files(function_names):
+    """Every file a run writes, given the names of its inferred functions."""
+    return (
+        "predictions.npz",
+        "functions_summary.csv",
+        *(f"{name}.png" for name in function_names),
+        "comparison_grid.png",
+        "infected_sum.png",
+        "M_s_test.png",
+        "mse_by_sample.csv",
+        "mse_by_sample.png",
+    )
 
 
 @dataclass(frozen=True)
@@ -88,11 +115,30 @@ class ExperimentConfig:
     leapfrog_step: int = 50
     seed: int = 666
 
+    # ODE constants to infer as functions of time, like the betas (any of
+    # INFERABLE_CONSTANTS). The others stay fixed at their ODE_CONSTANTS value.
+    inferred_constants: tuple = ()
+
     # Post-processing. The functions are smooth, so a thinned time grid is enough for
     # them. Chunk sizes bound the peak memory of predictions (see predict_in_chunks).
     function_stride: int = 100
     state_chunk_size: int = 20000
     residual_chunk_size: int = 2000
+
+    def __post_init__(self):
+        names = tuple(self.inferred_constants)
+        unknown = [name for name in names if name not in INFERABLE_CONSTANTS]
+        if unknown or len(set(names)) != len(names):
+            raise ValueError(
+                f"inferred_constants must be distinct names from {INFERABLE_CONSTANTS}, "
+                f"got {names}"
+            )
+
+    def function_names(self):
+        """All inferred functions, in the order of their networks: the betas first."""
+        return ("beta_H", "beta_M") + tuple(
+            name for name in INFERABLE_CONSTANTS if name in self.inferred_constants
+        )
 
     def pde_sigmas(self):
         """Likelihood sigma of each of the 13 ODE residuals."""

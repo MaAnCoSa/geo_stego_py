@@ -8,7 +8,8 @@ import pytest
 
 from geo_stego_py.cli import main
 from geo_stego_py.config import ExperimentConfig
-from geo_stego_py.pipeline import OUTPUT_FILES, run_experiment
+from geo_stego_py.config import output_files
+from geo_stego_py.pipeline import run_experiment
 
 
 @pytest.mark.slow
@@ -16,7 +17,7 @@ def test_smoke_run_writes_every_output(data_path, tmp_path, fresh_graph, caplog)
     caplog.set_level("INFO", logger="geo_stego_py")
     config = ExperimentConfig(n_train_points=2000, num_samples=10, num_burnin=20)
     result = run_experiment(data_path, tmp_path, config)
-    for name in OUTPUT_FILES:
+    for name in output_files(config.function_names()):
         assert (tmp_path / name).is_file(), name
     assert 0.0 <= result["acceptance_rate"] <= 1.0
     table = pd.read_csv(tmp_path / "mse_by_sample.csv")
@@ -57,10 +58,31 @@ def test_full_run_matches_the_baseline():
     assert mse["mse_pde"].mean() == pytest.approx(1.3e-6, rel=0.5)
 
 
-def test_cli_knows_every_output_file():
-    from geo_stego_py import cli
+@pytest.mark.slow
+def test_smoke_run_with_inferred_constants(data_path, tmp_path, fresh_graph):
+    config = ExperimentConfig(
+        n_train_points=1000, num_samples=5, num_burnin=10,
+        inferred_constants=("theta", "alpha_c", "alpha_h"),
+    )
+    run_experiment(data_path, tmp_path, config)
+    for name in ("theta.png", "alpha_c.png", "alpha_h.png", "beta_H.png"):
+        assert (tmp_path / name).is_file(), name
+    table = pd.read_csv(tmp_path / "functions_summary.csv")
+    assert list(table["function"].unique()) == ["beta_H", "beta_M", "theta", "alpha_c", "alpha_h"]
 
-    assert cli.OUTPUT_FILES == OUTPUT_FILES
+
+def test_output_files_include_one_figure_per_function():
+    files = output_files(("beta_H", "beta_M", "theta"))
+    assert "theta.png" in files and "functions_summary.csv" in files
+
+
+def test_cli_infer_flag():
+    from geo_stego_py.cli import build_config, parse_args
+
+    _, args = parse_args(["--infer", "alpha_h", "theta"])
+    assert build_config(args).function_names() == ("beta_H", "beta_M", "theta", "alpha_h")
+    _, args = parse_args([])
+    assert build_config(args).inferred_constants == ()
 
 
 def test_cli_logs_to_run_log(data_path, tmp_path, monkeypatch):

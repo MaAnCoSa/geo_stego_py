@@ -66,3 +66,31 @@ def test_constants_are_the_regressed_values():
     assert ODE_CONSTANTS.theta == 0.112116
     assert ODE_CONSTANTS.b == 21.875
     assert len(STATE_NAMES) == 12
+
+
+def _residuals_with(dataset, **inferred):
+    states = [dataset.u[:500, i] for i in range(12)]
+    derivatives = [np.full(500, 0.3)] * 12
+    return np.stack(ode_residuals(
+        states, derivatives, REFERENCE_VALUES["beta_H"], REFERENCE_VALUES["beta_M"],
+        N=dataset.n, **inferred,
+    ))
+
+
+def test_inferred_constants_default_to_the_fixed_values(dataset):
+    c = ODE_CONSTANTS
+    fixed = _residuals_with(dataset)
+    passed = _residuals_with(dataset, theta=c.theta, alpha_c=c.alpha_c, alpha_h=c.alpha_h)
+    np.testing.assert_array_equal(passed, fixed)
+
+
+@pytest.mark.parametrize("name, equations", [
+    ("theta", {9, 10}),
+    ("alpha_c", {5, 6, 7, 9, 11}),
+    ("alpha_h", {10, 11}),
+])
+def test_inferred_constants_enter_the_right_equations(dataset, name, equations):
+    fixed = _residuals_with(dataset)
+    changed = _residuals_with(dataset, **{name: getattr(ODE_CONSTANTS, name) * 1.3})
+    differs = {i + 1 for i in range(13) if not np.allclose(changed[i], fixed[i])}
+    assert differs == equations
