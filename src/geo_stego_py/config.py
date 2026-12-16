@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-# Columns of solution.csv, in the order of the state network's 12 outputs.
+# Columns of the data file (e.g. synthetic_cols.csv), in the order of the 12 outputs.
 STATE_NAMES = (
     "M_s", "M_I1", "M_I2", "S", "I_1", "I_2",
     "R_s", "S_m1", "Y_m1_c", "Y_m1_h", "R_s_m1", "z",
@@ -15,27 +15,32 @@ HOST_STATE_NAMES = ("S", "I_1", "I_2", "R_s", "S_m1", "Y_m1_c", "Y_m1_h", "R_s_m
 
 @dataclass(frozen=True)
 class ODEConstants:
-    """Fixed constants. Regressed from solution.csv, equation by equation; integrating the
-    ODE with these reproduces all 12 states to ~1e-8 relative error. The previous literature
-    values did not generate this data (~100% error): Lambda_M=60910.15, Lambda_S=76.89246,
-    Lambda_S_m1=1.13762149148, mu_M=0.5075, mu_H=0.000273937, alpha_c=alpha_h=1.1655,
-    sigma=2.5, p=0.025.
+    """Fixed constants: the parameters that generated synthetic_cols.csv.
+
+    That file is the best sample of the stochastic search in Two-Strains-Dengue-HMS-Model
+    (branch fix-duplicated-cases, parameters_20261210T061004.json), fitted to the registered
+    2010 DF and DHF cases (data/unused/real_cols.csv).
+
+    The older data/solution.csv was fitted to case counts that were each counted 9 times;
+    its constants were Lambda_M=53157.259, Lambda_S=9.1999013, Lambda_S_m1=1.0130136,
+    b=21.875, mu_M=0.38584903, alpha_c=0.83432462, alpha_h=0.76889649, sigma=0.841938,
+    p=0.025965745, theta=0.112116 (reference betas 0.0403569 and 0.0189560).
 
     These are never tuned. `sigma` here is the ODE's reinfection constant, not a prior or
     likelihood sigma.
     """
 
-    Lambda_M: float = 53157.259
-    Lambda_S: float = 9.1999013
-    Lambda_S_m1: float = 1.0130136
-    b: float = 21.875  # not identifiable: the ODE only contains beta * b / N_H
-    mu_M: float = 0.38584903
+    Lambda_M: float = 60064.543
+    Lambda_S: float = 9.1847445
+    Lambda_S_m1: float = 1.0281606
+    b: float = 16.528529  # not identifiable: the ODE only contains beta * b / N_H
+    mu_M: float = 0.43598647
     mu_H: float = 0.000273
-    alpha_c: float = 0.83432462
-    alpha_h: float = 0.76889649
-    sigma: float = 0.841938
-    p: float = 0.025965745
-    theta: float = 0.112116
+    alpha_c: float = 1.7260950
+    alpha_h: float = 1.6530903
+    sigma: float = 0.94970564
+    p: float = 0.022618685
+    theta: float = 0.037768581
 
 
 ODE_CONSTANTS = ODEConstants()
@@ -54,11 +59,11 @@ INITIAL_VALUES = {
     "theta": 0.05, "alpha_c": 1.1655, "alpha_h": 1.1655,
 }
 
-# Values regressed from solution.csv, used only as reference lines to judge the estimates,
-# never by the sampler. The ODE only contains beta * b / N_H, so the betas are conditional
-# on b=21.875 (the data fixes beta_H*b=0.88281 and beta_M*b=0.41466).
+# The values that generated synthetic_cols.csv, used only as reference lines to judge the
+# estimates, never by the sampler. The ODE only contains beta * b / N_H, so the betas are
+# conditional on b=16.528529 (the data fixes beta_H*b=0.79771 and beta_M*b=0.67254).
 REFERENCE_VALUES = {
-    "beta_H": 0.0403569, "beta_M": 0.0189560,
+    "beta_H": 0.048262761, "beta_M": 0.040689871,
     "theta": ODE_CONSTANTS.theta, "alpha_c": ODE_CONSTANTS.alpha_c, "alpha_h": ODE_CONSTANTS.alpha_h,
 }
 
@@ -69,9 +74,10 @@ def output_files(function_names):
         "predictions.npz",
         "functions_summary.csv",
         *(f"{name}.png" for name in function_names),
+        "R_0.png",
         "comparison_grid.png",
-        "infected_sum.png",
-        "M_s_test.png",
+        "z.png",
+        "y_m1_h.png",
         "mse_by_sample.csv",
         "mse_by_sample.png",
     )
@@ -93,7 +99,11 @@ class ExperimentConfig:
 
     layers_u: tuple = (1, 20, 20, 12)  # state network
     layers_functions: tuple = (1, 20, 1)  # beta_H(t) and beta_M(t)
-    input_scale: float = 0.01
+    # The networks see (t - input_shift) * input_scale: weeks 27 to 53 become -1 to 1.
+    # The old t * 0.01 squeezed them into 0.27 to 0.53, so an epidemic curve needed
+    # weights far outside the prior (input_shift=0, input_scale=0.01 reproduces it).
+    input_shift: float = 40.0
+    input_scale: float = 1 / 13
 
     # Prior sigmas of the network weights.
     prior_sigma_u: float = 0.5
@@ -101,12 +111,19 @@ class ExperimentConfig:
 
     # Data likelihood: per-channel sigma = noise * the channel's training std.
     noise: float = 0.1
+    # (state name, noise) pairs that replace `noise` for those states, e.g. for columns of
+    # real, noisy data: (("z", 0.3), ("Y_m1_h", 0.3)) for combined_cols.csv.
+    state_noise: tuple = ()
     # ODE likelihood sigma, the same for every equation except f10 (Y_m1_h), which is
     # tightened because its terms are far smaller than 0.02. This was tuned when theta was
     # also inferred (f10 is theta's most direct evidence); tightening every equation, or f9
     # as well, sent the constants to degenerate values.
     pde_sigma: float = 0.02
     pde_sigma_f10: float = 0.0005
+    # (equation name, sigma) pairs that replace the sigmas above for those equations,
+    # f1 to f13. In scaled units the z equation f12 is of order 1e-4, so 0.02 leaves z
+    # free to follow its data; (("f12", 2e-4),) makes it follow p·(I_1 + I_2 + Y_m1_c).
+    equation_sigma: tuple = ()
 
     # HMC. Change these to make the acceptance rate close to 0.6.
     num_samples: int = 200
@@ -126,6 +143,13 @@ class ExperimentConfig:
     residual_chunk_size: int = 2000
 
     def __post_init__(self):
+        unknown_states = [name for name, _ in self.state_noise if name not in STATE_NAMES]
+        if unknown_states:
+            raise ValueError(f"state_noise names must be states, got {unknown_states}")
+        equations = [f"f{i}" for i in range(1, 14)]
+        unknown_equations = [name for name, _ in self.equation_sigma if name not in equations]
+        if unknown_equations:
+            raise ValueError(f"equation_sigma names must be f1 to f13, got {unknown_equations}")
         names = tuple(self.inferred_constants)
         unknown = [name for name in names if name not in INFERABLE_CONSTANTS]
         if unknown or len(set(names)) != len(names):
@@ -140,8 +164,17 @@ class ExperimentConfig:
             name for name in INFERABLE_CONSTANTS if name in self.inferred_constants
         )
 
+    def data_sigmas(self, channel_scale):
+        """Likelihood sigma of each of the 12 states: its noise times its training std."""
+        noise = np.full(len(STATE_NAMES), self.noise)
+        for name, value in self.state_noise:
+            noise[STATE_NAMES.index(name)] = value
+        return (noise * channel_scale).astype(np.float32)
+
     def pde_sigmas(self):
         """Likelihood sigma of each of the 13 ODE residuals."""
         sigma_f = np.full(13, self.pde_sigma, dtype=np.float32)
         sigma_f[9] = self.pde_sigma_f10
+        for name, value in self.equation_sigma:
+            sigma_f[int(name[1:]) - 1] = value
         return sigma_f

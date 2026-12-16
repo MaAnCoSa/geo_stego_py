@@ -7,9 +7,11 @@ quantifies their uncertainty. Optionally, it also infers theta, alpha_c and alph
 which are otherwise fixed constants of the ODE (see
 [Inferring theta and the alphas](#inferring-theta-and-the-alphas)).
 
-The repository includes an example dataset, `data/solution.csv`: a synthetic solution of
-the model, used in the thesis this package was written for. The default settings were
-tuned for that dataset. You can run the package on any dataset that follows the same
+The repository includes an example dataset, `data/synthetic_cols.csv`: a synthetic
+solution of the model, fitted to the dengue fever (DF) and hemorrhagic fever (DHF) cases
+registered in 2010, and used in the thesis this package was written for. The default
+settings were tuned on an earlier synthetic dataset, `data/solution.csv`, which was fitted
+to case counts that had been counted 9 times; it is kept only to reproduce earlier runs. You can run the package on any dataset that follows the same
 model (see [Using your own data](#using-your-own-data)), but expect to adjust the settings
 for it (see [Tuning the settings](#tuning-the-settings)).
 
@@ -32,7 +34,7 @@ automatically by either method below.
 
 ## Installation
 
-1. Clone the repository. The example dataset, `data/solution.csv` (65 MB), comes with it.
+1. Clone the repository. The example dataset, `data/synthetic_cols.csv` (65 MB), comes with it.
 
     ```bash
     $ git clone git@github.com:MaAnCoSa/geo_stego_py.git
@@ -70,7 +72,7 @@ in the environment, it does no harm, because `geo_stego_py` always imports its o
 
 ### From the command line
 
-Run from the repository root (the default data path, `data/solution.csv`, is relative to
+Run from the repository root (the default data path, `data/synthetic_cols.csv`, is relative to
 it):
 
 ```bash
@@ -87,7 +89,7 @@ $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir 
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--data` | `data/solution.csv` | The dataset (see [Using your own data](#using-your-own-data)) |
+| `--data` | `data/synthetic_cols.csv` | The dataset (see [Using your own data](#using-your-own-data)) |
 | `--out-dir` | `results/run_<timestamp>` | Where the outputs go; created if missing |
 | `--overwrite` | off | Allow writing into a folder that already holds results |
 | `--device` | `cpu` | `cpu` or `gpu`; see [Running on a GPU](#running-on-a-gpu) |
@@ -95,6 +97,9 @@ $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir 
 | `--n-train-points` | 10000 | Training points, taken from the first 80% of the time range |
 | `--num-samples` | 200 | HMC samples kept |
 | `--num-burnin` | 300 | HMC burn-in steps, which are discarded |
+| `--seed` | 666 | Random seed of the HMC chain |
+| `--state-noise` | none | Data likelihood noise for single states, as `STATE=NOISE` pairs, replacing `noise` (0.1) for them; see [Real case data](#real-case-data) |
+| `--pde-sigma` | none | ODE likelihood sigma for single equations, as `EQUATION=SIGMA` pairs (`f1` to `f13`), replacing `pde_sigma` (0.02, or 0.0005 for f10); e.g. `f12=2e-4` |
 
 The defaults are starting points, tuned for the example dataset. The command line only
 exposes the settings above, and always uses the example dataset's ODE constants. To change
@@ -116,7 +121,7 @@ from geo_stego_py.config import ExperimentConfig
 from geo_stego_py.pipeline import run_experiment
 
 config = dataclasses.replace(ExperimentConfig(), num_samples=100, init_time_step=5e-5)
-result = run_experiment("data/solution.csv", "results/my_run", config)
+result = run_experiment("data/synthetic_cols.csv", "results/my_run", config)
 print(result["acceptance_rate"])
 print(result["functions_summary"])
 ```
@@ -144,11 +149,11 @@ config = dataclasses.replace(ExperimentConfig(), inferred_constants=("theta", "a
 
 | Function | Starting value (`INITIAL_VALUES`) | Reference (`REFERENCE_VALUES`) | Output |
 |---|---|---|---|
-| beta_H | 0.95 | 0.0403569 | positive |
-| beta_M | 0.01503 | 0.0189560 | positive |
-| theta | 0.05 | 0.112116 | between 0 and 1 |
-| alpha_c | 1.1655 | 0.83432462 | positive |
-| alpha_h | 1.1655 | 0.76889649 | positive |
+| beta_H | 0.95 | 0.048262761 | positive |
+| beta_M | 0.01503 | 0.040689871 | positive |
+| theta | 0.05 | 0.037768581 | between 0 and 1 |
+| alpha_c | 1.1655 | 1.7260950 | positive |
+| alpha_h | 1.1655 | 1.6530903 | positive |
 
 The references are the example dataset's values. The alphas start at a literature value
 (1.1655) rather than at their reference, so the run has to find the reference on its
@@ -163,11 +168,57 @@ Things to expect:
   runs often accept no proposals at all (acceptance rate 0), because the step size has no
   time to adapt. The smoke-run command above gives 0 with `--infer theta alpha_c alpha_h`.
   Use a few hundred burn-in steps or more before judging the results.
-- **What can be recovered.** In an earlier run on the example dataset that inferred all
-  three (and also p), alpha_c was recovered (0.836 against 0.834), but alpha_h (0.572
-  against 0.769) and theta (0.085 against 0.112) were not. Both act mainly through the
+- **What can be recovered.** In an earlier run on the older dataset (`data/solution.csv`)
+  that inferred all three (and also p), alpha_c was recovered (0.836 against 0.834), but
+  alpha_h (0.572 against 0.769) and theta (0.085 against 0.112) were not. Both act mainly through the
   equation for Y_m1_h (f10), whose terms are very small. The tighter likelihood sigma for
   f10 (`pde_sigma_f10`) was tuned for this case.
+
+### Basic reproduction number
+
+Every run computes R_0 from the next-generation operator (Feng 1997; the LaTeX is in
+`data/unused/r_0_equation.txt`), in `r_zero.py`:
+
+    R_0c² = (β_M b N_M / (μ_M N_H)) · β_H b (N_S + (1 − θ) σ N_S_m1) / ((α_c + μ_H) N_H)
+    R_0h² = (β_M b N_M / (μ_M N_H)) · β_H b θ σ N_S_m1 / ((α_h + μ_H) N_H)
+    R_0   = sqrt(R_0c² + R_0h²)
+
+with the disease-free populations N_M = Λ_M/μ_M, N_S = Λ_S/μ_H, N_S_m1 = Λ_S_m1/μ_H and
+N_H = N_S + N_S_m1 (the N_H of the ODE). The inferred functions (the betas, and θ, α_c, α_h
+when `--infer` is used) vary in time, so R_0 does too: it is evaluated for every HMC sample
+and time, and the others use their fixed value. R_0 depends on b only through β·b, so it is
+identifiable even though b is not. At the reference values of `synthetic_cols.csv`,
+R_0 = 1.616 (R_0c = 1.613, R_0h = 0.099).
+
+The `compute_basic_reproduction_numbers` of the Two-Strains-Dengue-HMS-Model solver still
+uses an older form: N_H = N_S there, and α_c + α_h in place of α_h + μ_H in R_0h.
+
+## Real case data
+
+The registered 2010 cases only measure two of the 12 states:
+
+- `z` is the reported classic fever (DF) cases. In the ODE, z = p · (I_1 + I_2 + Y_m1_c):
+  the share p of all classic-fever infections that gets registered.
+- `Y_m1_h` is the hemorrhagic fever (DHF) cases.
+
+`data/combined_cols.csv` is `data/synthetic_cols.csv` with those two columns replaced by
+the real counts (`data/unused/real_cols.csv`); the other 10 states stay synthetic. The
+real counts are weekly totals, while the synthetic `z` and `Y_m1_h` are cases per day (the
+convention of the search that generated them), so each week's count is divided by 7,
+placed at the middle of its week (t = w + 0.5), and interpolated linearly between weeks.
+The weekly totals of the result equal the real counts.
+
+Real counts are noisy, so give those two columns a larger data likelihood noise than the
+synthetic ones:
+
+```bash
+$ geo-stego-py --data data/combined_cols.csv --state-noise z=0.3 Y_m1_h=0.3 --out-dir results/combined
+```
+
+With the default `noise` of 0.1 for every state, the predicted `z` and `Y_m1_h` followed
+every week-to-week wiggle of the real data. Over the training weeks, the real counts
+scatter by about 0.23–0.27 of their std around a 3-week moving average, and by about
+0.32–0.37 around the synthetic fit, so 0.3 is a starting value at that level.
 
 ### Using your own data
 
@@ -196,7 +247,7 @@ constants = ODEConstants(
 )
 initial_values = {"beta_H": ..., "beta_M": ...}     # where the HMC chain starts
 reference_values = {"beta_H": ..., "beta_M": ...}   # drawn as lines in the plots
-config = dataclasses.replace(ExperimentConfig(), scale=..., input_scale=...)
+config = dataclasses.replace(ExperimentConfig(), scale=..., input_shift=..., input_scale=...)
 # To also infer theta, alpha_c or alpha_h, add inferred_constants=(...) to the config,
 # and an entry for each one to initial_values and reference_values.
 
@@ -206,8 +257,8 @@ run_experiment("data/my_data.csv", "results/my_data_run", config,
 ```
 
 - `constants` are the fixed parameters of the ODE. Those you don't infer must be right
-  for your data; for those you do infer, the value in `constants` is ignored. The defaults (`ODE_CONSTANTS`) were regressed from the example
-  dataset.
+  for your data; for those you do infer, the value in `constants` is ignored. The defaults
+  (`ODE_CONSTANTS`) are the parameters that generated the example dataset.
 - `initial_values` are the starting values of the inferred functions. Each network's
   output is anchored at its initial value, so choose values of the right order of
   magnitude.
@@ -225,13 +276,15 @@ repeat with longer runs.
 | Setting | Default | What to consider |
 |---|---|---|
 | `scale` | 1e5 | The states are divided by it. Choose it so that the scaled states are of order 1. |
-| `input_scale` | 0.01 | Time is multiplied by it before entering the networks. Choose it so that the scaled times are of order 1. The example's times run from 27 to 53. |
+| `input_shift`, `input_scale` | 40, 1/13 | The networks see `(t - input_shift) * input_scale`. Choose them so that your time range becomes about -1 to 1: the example's times run from 27 to 53. A much narrower input range (the earlier `t * 0.01`, 0.27 to 0.53) needs weights far outside the prior to draw an epidemic curve, and the chain gets stuck. |
 | `n_train_points` | 10000 | Points taken from the training range. The log-likelihood sums over every point, so more points make the posterior sharper and need a smaller HMC step. |
 | `layers_u` | (1, 20, 20, 12) | The state network. The first and last sizes must stay 1 and 12. |
 | `layers_functions` | (1, 20, 1) | The network of each inferred function (the betas, and theta or the alphas if inferred). The first and last sizes must stay 1. |
 | `prior_sigma_u`, `prior_sigma_functions` | 0.5, 1.0 | Prior std of the network weights. |
 | `noise` | 0.1 | Data likelihood: each state's sigma is `noise` times its std in the training data. Raise it for noisy data. |
+| `state_noise` | () | `(state, noise)` pairs that replace `noise` for single states, e.g. `(("z", 0.3), ("Y_m1_h", 0.3))` for columns of real data. If the predictions follow the noise of a column, raise its value; if they miss its trend, lower it. |
 | `pde_sigma`, `pde_sigma_f10` | 0.02, 0.0005 | ODE likelihood sigmas: one for every equation, and a tighter one for f10 (Y_m1_h). Smaller values enforce the ODE more strictly. |
+| `equation_sigma` | () | `(equation, sigma)` pairs that replace the ODE likelihood sigma for single equations, e.g. `(("f12", 2e-4),)`. In scaled units f12 (the z equation) is of order 1e-4, so with 0.02 it places almost no constraint on z. |
 | `num_samples` | 200 | HMC samples kept. More samples give better statistics, but cost time and memory. |
 | `num_burnin` | 300 | HMC steps discarded at the start. The step size adapts during the first 80% of them. |
 | `init_time_step` | 1e-4 | Starting HMC step size. If the acceptance rate is near 0, lower it, or use fewer training points. |
@@ -289,11 +342,12 @@ Each run writes these files to its output folder:
 
 | File | Contents |
 |---|---|
-| `functions_summary.csv` | Mean, range and std of each inferred function over the training and held-out ranges, with its initial and reference values |
+| `functions_summary.csv` | Mean, range and std of each inferred function, and of R_0c, R_0h and R_0, over the training and held-out ranges, with its initial and reference values |
 | `beta_H.png`, `beta_M.png`, and `theta.png`, `alpha_c.png`, `alpha_h.png` when inferred | Each inferred function with a ±2 std band and its reference value |
 | `comparison_grid.png` | All 12 states, data against prediction |
-| `infected_sum.png` | I_1 + I_2 + Y_m1_c |
-| `M_s_test.png` | Susceptible mosquitoes M_s |
+| `z.png` | z, the reported classic fever cases (z = p · (I_1 + I_2 + Y_m1_c)) |
+| `R_0.png` | The basic reproduction number R_0(t), mean ± 2 std over the HMC samples, with its value at the reference parameters and a labelled line at the average of the mean over all times (also in `run.log`). `predictions.npz` also holds R_0, R_0c and R_0h per sample (`*_pred`), mean and std. See [Basic reproduction number](#basic-reproduction-number) |
+| `y_m1_h.png` | Y_m1_h, the hemorrhagic fever cases |
 | `mse_by_sample.csv`, `.png` | Data MSE (training and held-out) and ODE residual MSE for each HMC sample |
 | `predictions.npz` | Every prediction, so you can redraw plots without sampling again |
 | `run.log` | The progress log (command-line runs only; see below) |

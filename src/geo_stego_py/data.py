@@ -35,7 +35,7 @@ class TrainingSet:
 
 
 def load_data(path):
-    """Reads solution.csv (time_grid plus the 12 states)."""
+    """Reads a solution CSV such as synthetic_cols.csv (time_grid plus the 12 states)."""
     data = pd.read_csv(path)
     n = data[list(HOST_STATE_NAMES)].iloc[0].sum()
     t = data["time_grid"].to_numpy().reshape([-1, 1])

@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -22,6 +23,14 @@ def test_smoke_run_writes_every_output(data_path, tmp_path, fresh_graph, caplog)
     assert 0.0 <= result["acceptance_rate"] <= 1.0
     table = pd.read_csv(tmp_path / "mse_by_sample.csv")
     assert len(table) == 10
+    # z.png shows z, the reported classic cases; I_1 + I_2 + Y_m1_c is gone.
+    assert not any(key.startswith("infected") for key in np.load(tmp_path / "predictions.npz"))
+    predictions = np.load(tmp_path / "predictions.npz")
+    for name in ("R_0", "R_0c", "R_0h"):
+        assert predictions[f"{name}_mu"].shape == predictions["beta_H_mu"].shape
+        assert predictions[f"{name}_pred"].shape == predictions["beta_H_pred"].shape
+    summary = pd.read_csv(tmp_path / "functions_summary.csv")
+    assert list(summary["function"].unique()) == ["beta_H", "beta_M", "R_0c", "R_0h", "R_0"]
     starts = [r.getMessage() for r in caplog.records if r.getMessage().startswith("START")]
     assert starts == [
         "START loading data",
@@ -68,12 +77,18 @@ def test_smoke_run_with_inferred_constants(data_path, tmp_path, fresh_graph):
     for name in ("theta.png", "alpha_c.png", "alpha_h.png", "beta_H.png"):
         assert (tmp_path / name).is_file(), name
     table = pd.read_csv(tmp_path / "functions_summary.csv")
-    assert list(table["function"].unique()) == ["beta_H", "beta_M", "theta", "alpha_c", "alpha_h"]
+    assert list(table["function"].unique()) == [
+        "beta_H", "beta_M", "theta", "alpha_c", "alpha_h", "R_0c", "R_0h", "R_0",
+    ]
+    assert (tmp_path / "R_0.png").is_file()
 
 
 def test_output_files_include_one_figure_per_function():
     files = output_files(("beta_H", "beta_M", "theta"))
     assert "theta.png" in files and "functions_summary.csv" in files
+    assert "R_0.png" in files
+    assert "z.png" in files and "y_m1_h.png" in files
+    assert "infected_sum.png" not in files and "M_s_test.png" not in files
 
 
 def test_cli_infer_flag():
@@ -104,3 +119,45 @@ def test_cli_logs_to_run_log(data_path, tmp_path, monkeypatch):
     text = (tmp_path / "run.log").read_text()
     assert "device: cpu" in text
     assert "Run failed" in text and "RuntimeError: boom" in text
+
+
+def test_cli_exits_with_0_after_a_successful_run(data_path, tmp_path, monkeypatch):
+    """The console script passes main()'s return value to sys.exit."""
+    from geo_stego_py import cli, logs
+
+    monkeypatch.setattr("geo_stego_py.pipeline.run_experiment", lambda *a, **k: {"acceptance_rate": 0.7})
+    handlers_before = list(logs.logger.handlers)
+    try:
+        assert cli.main(["--data", str(data_path), "--out-dir", str(tmp_path)]) == 0
+    finally:
+        for handler in set(logs.logger.handlers) - set(handlers_before):
+            logs.logger.removeHandler(handler)
+            handler.close()
+
+
+def test_cli_seed_flag():
+    from geo_stego_py.cli import build_config, parse_args
+
+    _, args = parse_args(["--seed", "2026"])
+    assert build_config(args).seed == 2026
+    _, args = parse_args([])
+    assert build_config(args).seed == ExperimentConfig().seed
+
+
+
+def test_cli_state_noise_flag():
+    from geo_stego_py.cli import build_config, parse_args
+
+    _, args = parse_args(["--state-noise", "z=0.3", "Y_m1_h=0.25"])
+    assert build_config(args).state_noise == (("z", 0.3), ("Y_m1_h", 0.25))
+    _, args = parse_args([])
+    assert build_config(args).state_noise == ()
+
+
+def test_cli_pde_sigma_flag():
+    from geo_stego_py.cli import build_config, parse_args
+
+    _, args = parse_args(["--pde-sigma", "f12=2e-4", "f10=0.001"])
+    assert build_config(args).equation_sigma == (("f12", 2e-4), ("f10", 0.001))
+    _, args = parse_args([])
+    assert build_config(args).equation_sigma == ()

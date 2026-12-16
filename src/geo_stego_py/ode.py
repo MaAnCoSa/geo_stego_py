@@ -1,6 +1,7 @@
 """Residuals of the two-strain dengue ODE (host-mosquito model with secondary hosts).
 
-Mirrors `compute_ode_rhs` in Two-Strains-Dengue-HMS-Model, which generated solution.csv.
+Mirrors `compute_ode_rhs` in Two-Strains-Dengue-HMS-Model, which generated
+synthetic_cols.csv (and the older solution.csv).
 """
 
 from .config import ODE_CONSTANTS

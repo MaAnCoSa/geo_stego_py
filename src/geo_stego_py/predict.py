@@ -6,9 +6,6 @@ import pandas as pd
 from .config import STATE_NAMES
 from .logs import logger
 
-# I_1 + I_2 + Y_m1_c: the infections that show up as cases.
-INFECTED_STATE_NAMES = ("I_1", "I_2", "Y_m1_c")
-
 
 def predict_in_chunks(
     model, inputs, samples, processes, pde_fn=None, chunk_size=20000, label="predictions"
@@ -39,22 +36,6 @@ def state_statistics(u_pred, scale):
     mu = {name: np.mean(pred, axis=0) * scale for name, pred in pred_by_name.items()}
     std = {name: np.std(pred, axis=0) * scale for name, pred in pred_by_name.items()}
     return mu, std
-
-
-def infected_statistics(u_pred, scale):
-    """Posterior mean and std of I_1 + I_2 + Y_m1_c.
-
-    Sums within each HMC sample before taking statistics: the variables are correlated
-    across the posterior, so their individual stds can't simply be added.
-    """
-    pred_by_name = split_states(u_pred)
-    infected_pred = sum(pred_by_name[name] for name in INFECTED_STATE_NAMES)
-    return np.mean(infected_pred, axis=0) * scale, np.std(infected_pred, axis=0) * scale
-
-
-def infected_sum(u):
-    """I_1 + I_2 + Y_m1_c of states laid out as (points, 12)."""
-    return sum(u[:, [STATE_NAMES.index(name)]] for name in INFECTED_STATE_NAMES)
 
 
 def functions_summary(t_functions, function_mu, function_std, t_train_end, initial, reference):

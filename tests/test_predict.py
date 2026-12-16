@@ -9,7 +9,6 @@ from geo_stego_py.neuraluq.config import tf
 from geo_stego_py.ode import sird
 from geo_stego_py.predict import (
     functions_summary,
-    infected_statistics,
     mse_by_sample,
     predict_in_chunks,
     state_statistics,
@@ -35,7 +34,7 @@ def test_predict_in_chunks_matches_one_call(model_and_samples):
     chunked = predict_in_chunks(model, t, samples, processes, chunk_size=10)
     assert [c.shape for c in chunked] == [(4, 53, 12), (4, 53, 1), (4, 53, 1)]
     for w, c in zip(whole, chunked):
-        np.testing.assert_allclose(c, w, rtol=1e-6, atol=0)
+        np.testing.assert_allclose(c, w, rtol=1e-5, atol=0)  # float32: batch size changes the summation order
 
 
 def test_predict_in_chunks_logs_each_chunk(model_and_samples, caplog):
@@ -57,16 +56,12 @@ def test_predict_in_chunks_with_ode_residual(model_and_samples):
     np.testing.assert_allclose(chunked, whole, rtol=1e-5, atol=1e-6)
 
 
-def test_state_and_infected_statistics():
+def test_state_statistics():
     u_pred = np.arange(2 * 3 * 12, dtype=float).reshape(2, 3, 12)
     mu, std = state_statistics(u_pred, scale=10.0)
     assert set(mu) == set(std) and len(mu) == 12
     assert mu["M_s"].shape == (3, 1)
     np.testing.assert_allclose(mu["z"][:, 0], np.mean(u_pred[..., 11], axis=0) * 10)
-    infected_mu, infected_std = infected_statistics(u_pred, scale=10.0)
-    infected = u_pred[..., 4] + u_pred[..., 5] + u_pred[..., 8]
-    np.testing.assert_allclose(infected_mu[:, 0], np.mean(infected, axis=0) * 10)
-    np.testing.assert_allclose(infected_std[:, 0], np.std(infected, axis=0) * 10)
 
 
 def test_functions_summary():

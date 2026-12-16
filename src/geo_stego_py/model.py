@@ -15,17 +15,32 @@ def scaling(inputs, a=1, b=0):
     return a * inputs + b
 
 
-def scaled_softplus(channel_scale):
-    """Softplus rescaled per output channel, to enforce positivity at each channel's scale.
+def input_transform(config):
+    """Maps time t to the networks' input, (t - input_shift) * input_scale."""
+    return lambda inputs: scaling(
+        inputs, a=config.input_scale, b=-config.input_shift * config.input_scale
+    )
+
+
+def scaled_softplus(channel_mean, channel_scale):
+    """Softplus rescaled and shifted per output channel: positive, equal to the channel's
+    mean at x=0, and moving about one channel std per unit of x near the mean.
 
     `u_train`'s 12 columns differ by ~4 orders of magnitude (e.g. M_s vs. Y_m1_h). With
     plain softplus, every column starts at softplus(0)=0.69 regardless of its true scale,
     so the loss is dominated by the few large-magnitude columns and the small ones never
     get a usable gradient. Rescaling by each column's training std makes each channel
     start near its own natural magnitude.
+
+    Without the shift, the network needed x = mean/std to reach a channel's mean: about 38
+    for M_s in synthetic_cols.csv. Its tanh layer could only get there by saturating,
+    which made every state constant in time.
     """
+    # softplus^-1(y) = log(expm1(y)); the floor keeps it finite for a channel of mean 0.
+    ratio = np.maximum(np.asarray(channel_mean, np.float64) / channel_scale, 1e-6)
+    shift_tf = tf.constant(np.log(np.expm1(ratio)), tf.float32)
     channel_scale_tf = tf.constant(channel_scale, tf.float32)
-    return lambda x: tf.math.softplus(x) * channel_scale_tf
+    return lambda x: tf.math.softplus(x + shift_tf) * channel_scale_tf
 
 
 def anchored_softplus(value):
@@ -53,14 +68,15 @@ def build_processes(u_train, config, initial_values=INITIAL_VALUES):
     Returns the processes, in the order [u, *config.function_names()], and the
     per-channel scale of the state network's output.
     """
-    input_scaling = lambda inputs: scaling(inputs, a=config.input_scale)
+    input_scaling = input_transform(config)
+    channel_mean = np.mean(u_train, axis=0)
     channel_scale = np.maximum(np.std(u_train, axis=0), 1e-6).astype(np.float32)
     layers_u = list(config.layers_u)
     process_u = neuq.process.Process(
         surrogate=neuq.surrogates.FNN(
             layers=layers_u,
             input_transform=input_scaling,
-            output_transform=scaled_softplus(channel_scale),
+            output_transform=scaled_softplus(channel_mean, channel_scale),
         ),
         prior=neuq_vars.fnn.Samplable(layers=layers_u, mean=0, sigma=config.prior_sigma_u),
     )
@@ -87,10 +103,10 @@ def build_processes(u_train, config, initial_values=INITIAL_VALUES):
 def build_model(training, config, initial_values=INITIAL_VALUES, constants=ODE_CONSTANTS):
     """The model: priors on the networks, a data likelihood and an ODE likelihood."""
     processes, channel_scale = build_processes(training.u_train, config, initial_values)
-    # scaled_softplus starts each channel near its own scale, so a per-channel sigma tied
+    # scaled_softplus starts each channel at its own mean, so a per-channel sigma tied
     # to the channel's own std doesn't explode at initialization, and preserves the
     # information needed to fit the small-magnitude columns.
-    sigma_u = (config.noise * channel_scale).astype(np.float32)
+    sigma_u = config.data_sigmas(channel_scale)
     likelihood_u = neuq.likelihoods.Normal(
         inputs=training.t_train, targets=training.u_train, processes=[processes[0]],
         sigma=sigma_u,

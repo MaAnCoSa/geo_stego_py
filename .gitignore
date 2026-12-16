@@ -142,3 +142,7 @@ dmypy.json
 .DS_Store
 # Run outputs (kept on disk, not in git)
 results/
+data/unused/
+
+# Private session notes (never pushed)
+NEXT_SESSION_PROMPT.md

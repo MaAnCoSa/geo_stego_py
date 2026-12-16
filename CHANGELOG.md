@@ -21,8 +21,39 @@
 - Data and output paths are arguments; outputs go to `results/`, which git ignores.
 - Tests for the data split, the ODE residual, the output transforms, chunked prediction,
   the summaries, and an end-to-end run.
-- `M_s_test.png` uses the same colours as the other figures (data C0, prediction C1).
+- `M_s_test.png` is replaced by `y_m1_h.png`, which shows Y_m1_h, the hemorrhagic fever
+  cases, like `z.png` (M_s is still in `comparison_grid.png`).
 - Moved the unused data files to `data/unused/`.
+- `geo-stego-py` exits with status 0 after a successful run; it used to exit with 1, so
+  Slurm marked successful jobs as failed. Added a `--seed` option.
+- The state network's output transform is shifted so that each state starts at its
+  training mean: `std * softplus(x + softplus^-1(mean / std))` instead of
+  `std * softplus(x)`. Before, a state with a large mean/std (M_s in `synthetic_cols.csv`,
+  about 38) could only be reached by saturating the tanh layers, which left every state
+  constant in time. This changes the model, so runs differ from earlier ones.
+- The networks' input is `(t - 40) / 13` (new `input_shift`, and `input_scale` 1/13),
+  which maps weeks 27 to 53 to -1 to 1, instead of `t * 0.01` (0.27 to 0.53). Together
+  with the shifted output, this makes the fit on `synthetic_cols.csv` work.
+- `data/combined_cols.csv`: `synthetic_cols.csv` with `z` and `Y_m1_h` replaced by the
+  registered DF and DHF cases (weekly counts / 7, interpolated between mid-weeks).
+- `state_noise` (`--state-noise STATE=NOISE ...`) sets the data likelihood noise of single
+  states; use `z=0.3 Y_m1_h=0.3` for the real columns of `combined_cols.csv`, which the
+  default 0.1 overfitted.
+- `equation_sigma` (`--pde-sigma EQUATION=SIGMA ...`) sets the ODE likelihood sigma of single
+  equations f1 to f13. Defaults are unchanged.
+- Every run computes the basic reproduction number R_0(t) and its classic and hemorrhagic
+  parts (new module `r_zero`), from the inferred functions of each HMC sample: new figure
+  `R_0.png`, new rows in `functions_summary.csv` and new arrays in `predictions.npz`.
+  `R_0.png` marks the time average of the mean R_0.
+- `infected_sum.png` is renamed `z.png` and shows `z`, the reported classic fever cases, instead of
+  I_1 + I_2 + Y_m1_c; `predictions.npz` no longer has the `infected_*` arrays (`z_*` holds
+  the same information).
+- New example dataset, `data/synthetic_cols.csv`, now the default `--data`: the stochastic
+  search of Two-Strains-Dengue-HMS-Model refitted to the registered 2010 DF/DHF cases,
+  after removing a 9x duplication of the cases. `ODE_CONSTANTS` and `REFERENCE_VALUES` are
+  its parameters. `data/solution.csv` and its constants (in the `ODEConstants` docstring)
+  are kept for earlier runs. `data/unused/real_cols.csv` holds the weekly registered cases
+  and the matching weekly values of the new synthetic data.
 
 ## v0.1.0 (09/10/2025)
 

@@ -17,7 +17,7 @@ def parse_args(argv=None):
         prog="geo-stego-py",
         description="Infer beta_H(t) and beta_M(t) of the dengue ODE with a B-PINN (HMC).",
     )
-    parser.add_argument("--data", type=Path, default=Path("data/solution.csv"),
+    parser.add_argument("--data", type=Path, default=Path("data/synthetic_cols.csv"),
                         help="the synthetic ODE solution (default: %(default)s)")
     parser.add_argument("--out-dir", type=Path, default=None,
                         help="where to write the outputs (default: results/run_<timestamp>)")
@@ -33,7 +33,26 @@ def parse_args(argv=None):
     parser.add_argument("--n-train-points", type=int, default=defaults.n_train_points)
     parser.add_argument("--num-samples", type=int, default=defaults.num_samples)
     parser.add_argument("--num-burnin", type=int, default=defaults.num_burnin)
+    parser.add_argument("--seed", type=int, default=defaults.seed,
+                        help="random seed of the HMC chain (default: %(default)s)")
+    parser.add_argument("--state-noise", nargs="+", type=state_noise_pair, default=[],
+                        metavar="STATE=NOISE",
+                        help="data likelihood noise for single states, replacing the default "
+                             f"{defaults.noise}: e.g. z=0.3 Y_m1_h=0.3 for columns of real data")
+    parser.add_argument("--pde-sigma", nargs="+", type=state_noise_pair, default=[],
+                        metavar="EQUATION=SIGMA",
+                        help="ODE likelihood sigma for single equations f1 to f13, replacing "
+                             f"the default {defaults.pde_sigma} (f10: {defaults.pde_sigma_f10}): "
+                             "e.g. f12=2e-4")
     return parser, parser.parse_args(argv)
+
+
+def state_noise_pair(text):
+    """Parses NAME=VALUE, e.g. "z=0.3" or "f12=2e-4"."""
+    name, sep, value = text.partition("=")
+    if not sep:
+        raise argparse.ArgumentTypeError(f"expected NAME=VALUE, got {text!r}")
+    return name, float(value)
 
 
 def build_config(args):
@@ -43,6 +62,9 @@ def build_config(args):
         n_train_points=args.n_train_points,
         num_samples=args.num_samples,
         num_burnin=args.num_burnin,
+        seed=args.seed,
+        state_noise=tuple(args.state_noise),
+        equation_sigma=tuple(args.pde_sigma),
         inferred_constants=tuple(args.infer),
     )
 
@@ -74,6 +96,11 @@ def report_gpus():
 
 
 def main(argv=None):
+    """Runs the experiment and returns the exit status: 0 on success.
+
+    The console script passes the return value to sys.exit, so anything other than 0
+    or None marks the job as failed (e.g. in Slurm).
+    """
     parser, args = parse_args(argv)
     out_dir = args.out_dir or Path("results") / datetime.now().strftime("run_%Y-%m-%d_%H%M")
     config = build_config(args)
@@ -98,7 +125,7 @@ def main(argv=None):
         report_gpus()
 
     try:
-        result = run_experiment(args.data, out_dir, config)
+        run_experiment(args.data, out_dir, config)
     except Exception:
         logger.exception("Run failed")
         raise
@@ -106,4 +133,4 @@ def main(argv=None):
         f"Run finished in {(time.perf_counter() - start) / 60:.1f} min; "
         f"peak memory {memory_usage_gb()[1]:.2f} GB; outputs in {out_dir}"
     )
-    return result
+    return 0

@@ -61,10 +61,10 @@ def test_sird_graph_matches_numpy(fresh_graph):
     np.testing.assert_allclose(f_tf, f_np, rtol=1e-4, atol=1e-4)
 
 
-def test_constants_are_the_regressed_values():
-    assert ODE_CONSTANTS.sigma == 0.841938
-    assert ODE_CONSTANTS.theta == 0.112116
-    assert ODE_CONSTANTS.b == 21.875
+def test_constants_are_those_of_synthetic_cols():
+    assert ODE_CONSTANTS.sigma == 0.94970564
+    assert ODE_CONSTANTS.theta == 0.037768581
+    assert ODE_CONSTANTS.b == 16.528529
     assert len(STATE_NAMES) == 12
 
 

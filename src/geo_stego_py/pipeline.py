@@ -15,10 +15,9 @@ from .config import (
 from .data import load_data, make_training_set
 from .logs import logger, stage
 from .model import build_and_sample, residual_fn
+from .r_zero import r_zero_functions
 from .predict import (
     functions_summary,
-    infected_statistics,
-    infected_sum,
     mse_by_sample,
     predict_in_chunks,
     state_statistics,
@@ -74,12 +73,17 @@ def run_experiment(
         function_preds = dict(
             zip(function_names, model.predict(t_functions, samples, processes[1:], pde_fn=None))
         )
+        # R_0 varies in time because the inferred functions do; it is computed per sample.
+        r_zero_preds = r_zero_functions(function_preds, constants)
+        initial_values = {**initial_values, **_r_zero_at(initial_values, function_names, constants)}
+        reference_values = {
+            **reference_values, **_r_zero_at(reference_values, function_names, constants)
+        }
 
     with stage("statistics and predictions.npz"):
         test_by_name = {name: dataset.state(name) for name in STATE_NAMES}
         mu_by_name, std_by_name = state_statistics(u_pred, scale)
-        infected_mu, infected_std = infected_statistics(u_pred, scale)
-        infected_test = infected_sum(u_test)
+        function_preds = {**function_preds, **r_zero_preds}
         function_mu = {name: np.mean(pred, axis=0) for name, pred in function_preds.items()}
         function_std = {name: np.std(pred, axis=0) for name, pred in function_preds.items()}
 
@@ -94,9 +98,6 @@ def run_experiment(
             **{f"{name}_mu": function_mu[name] for name in function_mu},
             **{f"{name}_std": function_std[name] for name in function_std},
             **{f"{name}_pred": function_preds[name] for name in function_preds},
-            infected_test=infected_test,
-            infected_mu=infected_mu,
-            infected_std=infected_std,
         )
 
         functions_table = functions_summary(
@@ -111,17 +112,23 @@ def run_experiment(
                 out_dir / f"{name}.png", name, t_functions, function_mu[name], function_std[name],
                 reference_values[name], initial_values[name], t_train_end,
             )
+        r_zero_average = plotting.plot_r_zero(
+            out_dir / "R_0.png", t_functions, function_mu["R_0"], function_std["R_0"],
+            reference_values["R_0"], t_train_end,
+        )
+        logger.info(f"Average of the mean R_0(t): {r_zero_average:.3f}")
         plotting.plot_comparison_grid(
             out_dir / "comparison_grid.png", t_test, test_by_name, mu_by_name, std_by_name
         )
+        # The two states compared with registered cases: z = p * (I_1 + I_2 + Y_m1_c), the
+        # reported classic fever (DF) cases, and Y_m1_h, the hemorrhagic (DHF) cases.
         plotting.plot_single_state(
-            out_dir / "infected_sum.png", "I_1 + I_2 + Y_m1_c",
-            t_test, infected_test, infected_mu, infected_std,
+            out_dir / "z.png", "z (reported classic fever cases)",
+            t_test, test_by_name["z"], mu_by_name["z"], std_by_name["z"],
         )
         plotting.plot_single_state(
-            out_dir / "M_s_test.png", "M_s",
-            t_test, test_by_name["M_s"], mu_by_name["M_s"], std_by_name["M_s"],
-            figsize=(6.4, 4.8),
+            out_dir / "y_m1_h.png", "Y_m1_h (hemorrhagic fever cases)",
+            t_test, test_by_name["Y_m1_h"], mu_by_name["Y_m1_h"], std_by_name["Y_m1_h"],
         )
 
     with stage("predicting the ODE residual"):
@@ -146,4 +153,15 @@ def run_experiment(
         "acceptance_rate": acceptance_rate,
         "functions_summary": functions_table,
         "mse_by_sample": mse_table,
+    }
+
+
+def _r_zero_at(values, function_names, constants):
+    """R_0c, R_0h and R_0 with each inferred function at its value in `values` (e.g. the
+    initial or the reference values) and the other constants fixed."""
+    return {
+        name: float(value)
+        for name, value in r_zero_functions(
+            {name: values[name] for name in function_names}, constants
+        ).items()
     }

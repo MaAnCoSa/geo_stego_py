@@ -1,6 +1,7 @@
 """Figures of a run. Throughout, the data is C0 and the posterior mean ± 2 std is C1."""
 
 import matplotlib.pyplot as plt
+import numpy as np
 
 
 def _plot_prediction(ax, t, test, mu, std):
@@ -32,6 +33,33 @@ def plot_function(path, name, t_functions, mu, std, reference, initial, t_train_
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
+
+
+def plot_r_zero(path, t_functions, mu, std, reference, t_train_end):
+    """R_0(t) with the average of its posterior mean over all times. Returns the average."""
+    mu, std = mu.reshape([-1]), std.reshape([-1])
+    average = float(np.mean(mu))
+    fig, ax = plt.subplots(figsize=(7, 5))
+    ax.plot(t_functions, mu, label="pred (mean)", color="C1")
+    ax.fill_between(
+        t_functions.reshape([-1]), mu + 2 * std, mu - 2 * std,
+        alpha=0.3, color="C1", label="pred (±2 std)",
+    )
+    ax.axhline(average, color="C0", linestyle="-.", label=f"average of the mean = {average:.3f}")
+    ax.annotate(
+        f"average {average:.3f}", (t_functions[0, 0], average), xytext=(4, 4),
+        textcoords="offset points", color="C0", fontsize=9,
+    )
+    ax.axhline(reference, color="0.25", linestyle="--", label=f"reference = {reference:.3f}")
+    ax.axvline(t_train_end, color="0.6", linestyle=":", label="end of training data")
+    ax.set_title("R_0(t)")
+    ax.set_xlabel("t")
+    ax.set_ylabel("R_0")
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+    return average
 
 
 def plot_comparison_grid(path, t, test_by_name, mu_by_name, std_by_name):

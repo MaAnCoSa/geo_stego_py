@@ -15,10 +15,23 @@ def test_anchored_softplus_is_the_anchor_at_zero(fresh_graph):
     assert _run(anchored_softplus(0.95)(tf.zeros([3, 1])))[:, 0] == pytest.approx(0.95)
 
 
-def test_scaled_softplus_is_ln2_times_channel_scale_at_zero(fresh_graph):
-    scale = np.array([1.0, 1e-3, 5.0], dtype=np.float32)
-    out = _run(scaled_softplus(scale)(tf.zeros([2, 3])))
-    np.testing.assert_allclose(out, np.log(2.0) * np.tile(scale, (2, 1)), rtol=1e-6)
+def test_scaled_softplus_is_the_channel_mean_at_zero(fresh_graph):
+    # M_s in synthetic_cols.csv has mean/std of about 38: plain softplus(x) * std needed
+    # x of about 38, which saturated the hidden layer.
+    mean = np.array([1.34, 2e-4, 5.0], dtype=np.float32)
+    scale = np.array([0.035, 1e-3, 5.0], dtype=np.float32)
+    out = _run(scaled_softplus(mean, scale)(tf.zeros([2, 3])))
+    np.testing.assert_allclose(out, np.tile(mean, (2, 1)), rtol=1e-5)
+
+
+def test_scaled_softplus_moves_about_one_std_per_unit_and_stays_positive(fresh_graph):
+    mean = np.array([1.34, 2e-4], dtype=np.float32)
+    scale = np.array([0.035, 1e-3], dtype=np.float32)
+    out = _run(scaled_softplus(mean, scale)(tf.constant([[0.0, 0.0], [0.01, 0.01], [-50.0, -50.0]])))
+    slope = (out[1] - out[0]) / 0.01
+    assert slope[0] == pytest.approx(scale[0], rel=1e-2)  # mean >> std: one std per unit
+    assert 0 < slope[1] <= scale[1]
+    assert np.all(out[2] > 0)
 
 
 def test_processes_start_at_their_anchors(fresh_graph):
@@ -27,10 +40,11 @@ def test_processes_start_at_their_anchors(fresh_graph):
     processes, channel_scale = build_processes(u_train, config, INITIAL_VALUES)
     assert len(processes) == 3
     np.testing.assert_allclose(channel_scale, np.std(u_train, axis=0).astype(np.float32))
+    channel_mean = np.mean(u_train, axis=0)
     t = tf.constant(np.linspace(27, 53, 5, dtype=np.float32).reshape([-1, 1]))
     outputs = [p.surrogate(t, p.prior.initial_values)[1] for p in processes]
     u0, beta_H0, beta_M0 = _run(outputs)
-    np.testing.assert_allclose(u0, np.log(2.0) * np.tile(channel_scale, (5, 1)), rtol=1e-6)
+    np.testing.assert_allclose(u0, np.tile(channel_mean, (5, 1)), rtol=1e-5)
     np.testing.assert_allclose(beta_H0, INITIAL_VALUES["beta_H"], rtol=1e-6)
     np.testing.assert_allclose(beta_M0, INITIAL_VALUES["beta_M"], rtol=1e-6)
 
@@ -114,3 +128,52 @@ def test_residual_fn_passes_each_function_to_its_parameter(fresh_graph, dataset)
     derivatives = [np.full(5, c[i]) for i in range(12)]
     f_np = np.stack(ode_residuals(states, derivatives, N=dataset.n / 1e5, scale=1e5, **values), axis=-1)
     np.testing.assert_allclose(f_tf, f_np, rtol=1e-3, atol=1e-5)
+
+
+def test_input_transform_maps_the_time_range_to_about_minus_1_to_1(fresh_graph):
+    from geo_stego_py.model import input_transform
+
+    t = tf.constant([[27.0], [40.0], [53.0]])
+    out = _run(input_transform(ExperimentConfig())(t))[:, 0]
+    np.testing.assert_allclose(out, [-1.0, 0.0, 1.0], atol=1e-6)
+
+
+def test_input_transform_can_reproduce_the_old_scaling(fresh_graph):
+    from geo_stego_py.model import input_transform
+
+    config = ExperimentConfig(input_shift=0.0, input_scale=0.01)
+    out = _run(input_transform(config)(tf.constant([[27.0], [53.0]])))[:, 0]
+    np.testing.assert_allclose(out, [0.27, 0.53], rtol=1e-6)
+
+
+def test_data_sigmas_default_to_noise_times_std():
+    scale = np.linspace(1.0, 12.0, 12, dtype=np.float32)
+    np.testing.assert_allclose(ExperimentConfig().data_sigmas(scale), 0.1 * scale, rtol=1e-6)
+
+
+def test_state_noise_overrides_the_noise_of_named_states():
+    config = ExperimentConfig(state_noise=(("z", 0.3), ("Y_m1_h", 0.3)))
+    scale = np.ones(12, dtype=np.float32)
+    sigmas = config.data_sigmas(scale)
+    assert sigmas[11] == pytest.approx(0.3) and sigmas[9] == pytest.approx(0.3)
+    assert np.delete(sigmas, [9, 11]) == pytest.approx(0.1)
+    assert sigmas.dtype == np.float32
+
+
+def test_state_noise_must_name_states():
+    with pytest.raises(ValueError):
+        ExperimentConfig(state_noise=(("infected", 0.3),))
+
+
+def test_equation_sigma_overrides_the_pde_sigma_of_named_equations():
+    sigma_f = ExperimentConfig(equation_sigma=(("f12", 2e-4),)).pde_sigmas()
+    assert sigma_f[11] == np.float32(2e-4)
+    assert sigma_f[9] == np.float32(0.0005)
+    assert np.all(np.delete(sigma_f, [9, 11]) == np.float32(0.02))
+    assert ExperimentConfig(equation_sigma=(("f10", 1e-3),)).pde_sigmas()[9] == np.float32(1e-3)
+
+
+def test_equation_sigma_must_name_equations():
+    for name in ("f0", "f14", "z"):
+        with pytest.raises(ValueError):
+            ExperimentConfig(equation_sigma=((name, 1e-4),))
