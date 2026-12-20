@@ -94,10 +94,11 @@ $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir 
 | `--overwrite` | off | Allow writing into a folder that already holds results |
 | `--device` | `cpu` | `cpu` or `gpu`; see [Running on a GPU](#running-on-a-gpu) |
 | `--infer` | none | ODE constants to infer as well as the betas: any of `theta`, `alpha_c`, `alpha_h` |
-| `--n-train-points` | 10000 | Training points, taken from the first 80% of the time range |
+| `--n-train-points` | 10000 | Training points, taken from the training range (see `--train-sampling`) |
+| `--train-sampling` | `random` | `random`: the training range is a random 80% of the rows over the whole time range; `first`: the first 80% of the time range (the split before 2026-12-20) |
 | `--num-samples` | 200 | HMC samples kept |
 | `--num-burnin` | 300 | HMC burn-in steps, which are discarded |
-| `--seed` | 666 | Random seed of the HMC chain |
+| `--seed` | 666 | Random seed of the HMC chain and of the random training split |
 | `--state-noise` | none | Data likelihood noise for single states, as `STATE=NOISE` pairs, replacing `noise` (0.1) for them; see [Real case data](#real-case-data) |
 | `--pde-sigma` | none | ODE likelihood sigma for single equations, as `EQUATION=SIGMA` pairs (`f1` to `f13`), replacing `pde_sigma` (0.02, or 0.0005 for f10); e.g. `f12=2e-4` |
 
@@ -228,9 +229,9 @@ beta_M(t) as the unknowns.
 
 **File format.** A CSV file with a `time_grid` column and one column per state, named
 exactly `M_s`, `M_I1`, `M_I2`, `S`, `I_1`, `I_2`, `R_s`, `S_m1`, `Y_m1_c`, `Y_m1_h`,
-`R_s_m1` and `z`. The rows must be sorted by time. The first 80% of the rows are used for
-training and the rest is held out to test the forecast; this split is fixed in
-`geo_stego_py.data.train_split_index`. The total host population is taken from the first
+`R_s_m1` and `z`. The rows must be sorted by time. By default a random 80% of the rows is
+the training range and the rest is held out; with `--train-sampling first` the first 80% is
+used for training and the rest tests the forecast (see `geo_stego_py.data.make_training_set`). The total host population is taken from the first
 row.
 
 **Model inputs.** Pass your own values to `run_experiment`:
@@ -277,6 +278,7 @@ repeat with longer runs.
 |---|---|---|
 | `scale` | 1e5 | The states are divided by it. Choose it so that the scaled states are of order 1. |
 | `input_shift`, `input_scale` | 40, 1/13 | The networks see `(t - input_shift) * input_scale`. Choose them so that your time range becomes about -1 to 1: the example's times run from 27 to 53. A much narrower input range (the earlier `t * 0.01`, 0.27 to 0.53) needs weights far outside the prior to draw an epidemic curve, and the chain gets stuck. |
+| `train_sampling` | `"random"` | `"random"`: the training range is a random 80% of the rows (seeded by `seed`), so the data constrains the whole time range and the held-out rows test interpolation. `"first"`: the first 80% of the rows, so the held-out rows test the forecast; the states then level off after the training end. |
 | `n_train_points` | 10000 | Points taken from the training range. The log-likelihood sums over every point, so more points make the posterior sharper and need a smaller HMC step. |
 | `layers_u` | (1, 20, 20, 12) | The state network. The first and last sizes must stay 1 and 12. |
 | `layers_functions` | (1, 20, 1) | The network of each inferred function (the betas, and theta or the alphas if inferred). The first and last sizes must stay 1. |

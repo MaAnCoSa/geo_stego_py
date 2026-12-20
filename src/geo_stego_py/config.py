@@ -83,6 +83,9 @@ def output_files(function_names):
     )
 
 
+TRAIN_SAMPLINGS = ("random", "first")
+
+
 @dataclass(frozen=True)
 class ExperimentConfig:
     """Network, likelihood, HMC and post-processing settings of one run."""
@@ -96,6 +99,10 @@ class ExperimentConfig:
     # posterior far too sharp for this step size, and HMC rejects every proposal (0%
     # acceptance), so the chain never leaves its initial draw.
     n_train_points: int = 10000
+    # "random": the training points are drawn from a random 80% of the rows, over the whole
+    # time range (seeded by `seed`). "first": the first 80% of the rows, the split of runs
+    # before 2026-12-20, which left the states unconstrained after t = 47.8.
+    train_sampling: str = "random"
 
     layers_u: tuple = (1, 20, 20, 12)  # state network
     layers_functions: tuple = (1, 20, 1)  # beta_H(t) and beta_M(t)
@@ -143,6 +150,10 @@ class ExperimentConfig:
     residual_chunk_size: int = 2000
 
     def __post_init__(self):
+        if self.train_sampling not in TRAIN_SAMPLINGS:
+            raise ValueError(
+                f"train_sampling must be one of {TRAIN_SAMPLINGS}, got {self.train_sampling!r}"
+            )
         unknown_states = [name for name, _ in self.state_noise if name not in STATE_NAMES]
         if unknown_states:
             raise ValueError(f"state_noise names must be states, got {unknown_states}")

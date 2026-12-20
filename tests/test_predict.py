@@ -68,7 +68,7 @@ def test_functions_summary():
     t = np.linspace(0, 1, 11).reshape([-1, 1])
     mu = {"beta_H": np.arange(11.0).reshape([-1, 1]), "beta_M": np.ones([11, 1])}
     std = {"beta_H": np.zeros([11, 1]), "beta_M": np.ones([11, 1])}
-    table = functions_summary(t, mu, std, t_train_end=0.5,
+    table = functions_summary(t, mu, std, in_train=t[:, 0] <= 0.5,
                               initial={"beta_H": 1, "beta_M": 2},
                               reference={"beta_H": 3, "beta_M": 4})
     assert list(table["range"]) == ["train", "heldout", "train", "heldout"]

@@ -47,11 +47,16 @@ def run_experiment(
 
     with stage("loading data"):
         dataset = load_data(data_path)
-        training = make_training_set(dataset, config.n_train_points, scale)
-        t_train_end = training.t_train[-1, 0]
+        training = make_training_set(
+            dataset, config.n_train_points, scale, config.train_sampling, config.seed
+        )
+        in_train = training.in_train
+        # Only a split by time has an end of training data to mark in the plots.
+        t_train_end = training.t_train[-1, 0] if config.train_sampling == "first" else None
         logger.info(
-            f"{len(dataset.t)} rows from {data_path}; {len(training.t_train)} training points "
-            f"up to t={t_train_end:.2f} (row {training.train_idx})"
+            f"{len(dataset.t)} rows from {data_path}; {config.train_sampling} split: "
+            f"{in_train.sum()} rows in the training range, {len(training.t_train)} training "
+            f"points from t={training.t_train[0, 0]:.2f} to t={training.t_train[-1, 0]:.2f}"
         )
 
     with stage("building the model and HMC sampling"):
@@ -101,7 +106,8 @@ def run_experiment(
         )
 
         functions_table = functions_summary(
-            t_functions, function_mu, function_std, t_train_end, initial_values, reference_values
+            t_functions, function_mu, function_std, in_train[::config.function_stride],
+            initial_values, reference_values,
         )
         functions_table.to_csv(out_dir / "functions_summary.csv", index=False)
         print(functions_table.to_string(index=False))
@@ -139,7 +145,6 @@ def run_experiment(
         )[0]
 
     with stage("MSE by sample"):
-        in_train = t_test.reshape([-1]) <= t_train_end
         mse_table = mse_by_sample(u_pred, u_test, in_train, scale, f_pred)
         mse_table.to_csv(out_dir / "mse_by_sample.csv", index=False)
         plotting.plot_mse_by_sample(out_dir / "mse_by_sample.png", mse_table)

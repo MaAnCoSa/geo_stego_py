@@ -16,6 +16,12 @@ def _plot_prediction(ax, t, test, mu, std):
     )
 
 
+def _mark_train_end(ax, t_train_end):
+    """A vertical line at the end of the training data; None (a random split) draws nothing."""
+    if t_train_end is not None:
+        ax.axvline(t_train_end, color="0.6", linestyle=":", label="end of training data")
+
+
 def plot_function(path, name, t_functions, mu, std, reference, initial, t_train_end):
     """One inferred function against its reference value."""
     mu, std = mu.reshape([-1]), std.reshape([-1])
@@ -26,7 +32,7 @@ def plot_function(path, name, t_functions, mu, std, reference, initial, t_train_
         alpha=0.3, color="C1", label="pred (±2 std)",
     )
     ax.axhline(reference, color="0.25", linestyle="--", label="reference (regressed)")
-    ax.axvline(t_train_end, color="0.6", linestyle=":", label="end of training data")
+    _mark_train_end(ax, t_train_end)
     ax.set_title(f"{name}(t)  (initial {initial:.5g})")
     ax.set_xlabel("t")
     ax.legend(fontsize=8)
@@ -51,7 +57,7 @@ def plot_r_zero(path, t_functions, mu, std, reference, t_train_end):
         textcoords="offset points", color="C0", fontsize=9,
     )
     ax.axhline(reference, color="0.25", linestyle="--", label=f"reference = {reference:.3f}")
-    ax.axvline(t_train_end, color="0.6", linestyle=":", label="end of training data")
+    _mark_train_end(ax, t_train_end)
     ax.set_title("R_0(t)")
     ax.set_xlabel("t")
     ax.set_ylabel("R_0")

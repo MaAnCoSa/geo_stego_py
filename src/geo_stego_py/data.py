@@ -31,7 +31,7 @@ class TrainingSet:
     t_f_train: np.ndarray
     f_train: np.ndarray
     N: np.float32  # total host population, scaled
-    train_idx: int  # rows before this index are the training range
+    in_train: np.ndarray  # (N,) bool: the dataset rows of the training range; the rest is held out
 
 
 def load_data(path):
@@ -44,17 +44,33 @@ def load_data(path):
 
 
 def train_split_index(num_points):
-    """Training uses the first 80% of the time range; the rest is held out."""
+    """The training range has 80% of the rows; the rest is held out."""
     return int(num_points - (num_points / 5))
 
 
-def make_training_set(dataset, n_train_points, scale):
-    """Thins the training range to about `n_train_points` points and divides by `scale`."""
-    train_idx = train_split_index(len(dataset.t))
-    train_stride = max(1, train_idx // n_train_points)
+def make_training_set(dataset, n_train_points, scale, sampling="random", seed=0):
+    """Picks the training range, thins it to about `n_train_points` points and divides by `scale`.
 
-    t_train = dataset.t[:train_idx:train_stride]
-    u_train = dataset.u[:train_idx:train_stride] / scale
+    sampling="random": the training range is a random 80% of the rows, spread over the whole
+    time range, and `n_train_points` of them (sorted by time) are the training points.
+    sampling="first": the training range is the first 80% of the rows, thinned with a fixed
+    stride (the split of runs before 2026-12-20); the held-out rows are then a forecast.
+    """
+    num_rows = len(dataset.t)
+    train_idx = train_split_index(num_rows)
+    in_train = np.zeros(num_rows, dtype=bool)
+    if sampling == "random":
+        pool = np.random.default_rng(seed).permutation(num_rows)[:train_idx]
+        in_train[pool] = True
+        rows = np.sort(pool[:n_train_points])
+    elif sampling == "first":
+        in_train[:train_idx] = True
+        rows = np.arange(0, train_idx, max(1, train_idx // n_train_points))
+    else:
+        raise ValueError(f"sampling must be 'random' or 'first', got {sampling!r}")
+
+    t_train = dataset.t[rows]
+    u_train = dataset.u[rows] / scale
     t_f_train, f_train = t_train.copy(), np.zeros_like(t_train)
     N = (dataset.n / scale).astype(np.float32)
-    return TrainingSet(t_train, u_train, t_f_train, f_train, N, train_idx)
+    return TrainingSet(t_train, u_train, t_f_train, f_train, N, in_train)

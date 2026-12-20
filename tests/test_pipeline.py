@@ -100,6 +100,15 @@ def test_cli_infer_flag():
     assert build_config(args).inferred_constants == ()
 
 
+def test_cli_train_sampling_flag():
+    from geo_stego_py.cli import build_config, parse_args
+
+    assert build_config(parse_args([])[1]).train_sampling == "random"
+    assert build_config(parse_args(["--train-sampling", "first"])[1]).train_sampling == "first"
+    with pytest.raises(SystemExit):
+        parse_args(["--train-sampling", "last"])
+
+
 def test_cli_logs_to_run_log(data_path, tmp_path, monkeypatch):
     """A failing run still leaves a run.log with the environment and the error."""
     from geo_stego_py import cli, logs

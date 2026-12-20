@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .config import INFERABLE_CONSTANTS, ExperimentConfig, output_files
+from .config import INFERABLE_CONSTANTS, TRAIN_SAMPLINGS, ExperimentConfig, output_files
 from .logs import environment_summary, logger, memory_usage_gb, setup_logging
 
 def parse_args(argv=None):
@@ -31,6 +31,11 @@ def parse_args(argv=None):
                              f"beta_M: any of {', '.join(INFERABLE_CONSTANTS)} "
                              "(default: none; they stay fixed)")
     parser.add_argument("--n-train-points", type=int, default=defaults.n_train_points)
+    parser.add_argument("--train-sampling", choices=TRAIN_SAMPLINGS,
+                        default=defaults.train_sampling,
+                        help="random: training points from a random 80%% of the rows over the "
+                             "whole time range; first: from the first 80%% of the time range "
+                             "(default: %(default)s)")
     parser.add_argument("--num-samples", type=int, default=defaults.num_samples)
     parser.add_argument("--num-burnin", type=int, default=defaults.num_burnin)
     parser.add_argument("--seed", type=int, default=defaults.seed,
@@ -60,6 +65,7 @@ def build_config(args):
     return dataclasses.replace(
         ExperimentConfig(),
         n_train_points=args.n_train_points,
+        train_sampling=args.train_sampling,
         num_samples=args.num_samples,
         num_burnin=args.num_burnin,
         seed=args.seed,

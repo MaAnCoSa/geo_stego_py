@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- The training points are now drawn from a random 80% of the rows over the whole time range
+  (`--train-sampling random`, the default, seeded by `--seed`), instead of the first 80%,
+  after which the predictions drifted. `--train-sampling first` gives the old split. The
+  "end of training data" line is only drawn for the old split.
 - Split the single script into the modules `config`, `data`, `ode`, `model`, `predict`,
   `plotting`, `pipeline` and `cli`, with a `geo-stego-py` command. The model is unchanged.
 - The vendored NeuraLUQ is imported as `geo_stego_py.neuraluq`, so the NeuralUQ from pip is

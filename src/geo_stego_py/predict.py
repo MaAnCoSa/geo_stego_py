@@ -38,9 +38,11 @@ def state_statistics(u_pred, scale):
     return mu, std
 
 
-def functions_summary(t_functions, function_mu, function_std, t_train_end, initial, reference):
-    """Summarizes each function separately over the training range and the held-out range."""
-    in_train = t_functions.reshape([-1]) <= t_train_end
+def functions_summary(t_functions, function_mu, function_std, in_train, initial, reference):
+    """Summarizes each function separately over the training range and the held-out range.
+
+    `in_train` marks the points of `t_functions` in the training range.
+    """
     return pd.DataFrame(
         [
             {
