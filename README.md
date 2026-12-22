@@ -294,7 +294,8 @@ repeat with longer runs.
 | `seed` | 666 | Random seed. Runs with the same seed can still differ slightly. |
 | `inferred_constants` | () | ODE constants to infer as well as the betas; see [Inferring theta and the alphas](#inferring-theta-and-the-alphas). |
 | `function_stride` | 100 | The inferred functions are evaluated on every 100th time point. |
-| `state_chunk_size`, `residual_chunk_size` | 20000, 2000 | Points predicted at once. Lower them to save memory; the results don't change. |
+| `sample_chunk_size` | 200 | HMC samples predicted at once after sampling. Only the running mean and std of the states and the MSE of each sample are kept, so memory doesn't grow with `num_samples`. Lower it to save memory; the results don't change. |
+| `state_chunk_size`, `residual_chunk_size` | 20000, 2000 | Time points predicted at once (for each block of samples). Lower them to save memory; the results don't change. |
 
 An acceptance rate of roughly 0.6–0.8 is a common target for HMC. For the example
 dataset, the defaults give 0.39–0.47.
@@ -360,8 +361,8 @@ A command-line run logs each step to stderr and to `run.log` in the output folde
 line shows the time and the process's current and peak memory:
 
 ```text
-2026-12-05 05:35:42 | mem  1.15 GB (peak  1.17) | START predicting the states
-2026-12-05 05:35:43 | mem  1.19 GB (peak  1.19) | states chunk 1/14: points 0-20000
+2026-12-19 18:53:42 | mem  2.16 GB (peak  2.16) | START predicting the states and the ODE residual
+2026-12-19 18:54:15 | mem  7.98 GB (peak  9.10) | samples 1-200 of 200 predicted
 ```
 
 The log starts with the machine, the software versions, the device, the job's memory
@@ -376,11 +377,14 @@ how close the run was to the limit.
 Both depend on the dataset and the settings, so measure them with a short run before a
 long one. The `run.log` of a run shows the peak memory and the duration of every step.
 
-Memory is dominated by the state predictions, which take
-`num_samples × rows in the dataset × 12 × 4` bytes. While they are joined from their
-chunks, two copies exist at once, so the peak is about twice that, plus about 2.5 GB.
-For the example dataset this is about 2.5 GB + 27 MB per sample. HMC sampling itself
-needs much less. Run time is dominated by HMC sampling, which grows with
+Memory is dominated by the state predictions of one block of `sample_chunk_size` samples,
+which take `sample_chunk_size × rows in the dataset × 12 × 4` bytes (2.7 GB for 200 samples
+of the example dataset). While they are joined from their chunks, two copies exist at once,
+and the ODE residual of the block is held as well. The predictions are made a block at a
+time and only their running statistics are kept, so the peak (about 10 GB for the example
+dataset) doesn't grow with `num_samples`. The HMC samples themselves are small (about 4 KB
+each with five inferred functions), as are the per-sample function predictions saved in
+`predictions.npz` (about 0.1 GB per 1,000 samples). Run time is dominated by HMC sampling, which grows with
 `num_burnin + num_samples`, `leapfrog_step` and `n_train_points`, and by about 3% for
 each function inferred besides the betas.
 

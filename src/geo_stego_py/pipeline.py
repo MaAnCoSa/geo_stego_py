@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 from . import plotting
 from .config import (
@@ -17,10 +18,12 @@ from .logs import logger, stage
 from .model import build_and_sample, residual_fn
 from .r_zero import r_zero_functions
 from .predict import (
+    Predictor,
+    StateMoments,
     functions_summary,
     mse_by_sample,
     predict_in_chunks,
-    state_statistics,
+    sample_chunks,
 )
 
 
@@ -64,19 +67,47 @@ def run_experiment(
             training, config, initial_values, constants
         )
 
-    # model.predict returns a list with one array per entry in `processes`.
+    # A Predictor returns a list with one array per entry in `processes`. The states and
+    # the ODE residual are predicted a block of samples at a time, keeping only their running
+    # mean and std and the MSE of each sample: all samples at once would need about 27 MB
+    # per sample for the states alone.
     t_test, u_test = dataset.t, dataset.u
-    with stage("predicting the states"):
-        u_pred = predict_in_chunks(
-            model, t_test, samples, processes[:1], chunk_size=config.state_chunk_size,
-            label="states",
-        )[0]
-        logger.info(f"State predictions: shape {u_pred.shape}, {u_pred.nbytes / 1024 ** 3:.2f} GB")
+    num_samples = len(samples[0])
+    block_size = min(config.sample_chunk_size, num_samples)
+    state_predictor = Predictor(model, samples, processes[:1], block_size)
+    residual_predictor = Predictor(
+        model, samples, processes, block_size,
+        pde_fn=residual_fn(training.N, scale, constants, config),
+    )
+    function_predictor = Predictor(model, samples, processes[1:], block_size)
+    with stage("predicting the states and the ODE residual"):
+        moments = StateMoments()
+        mse_tables = []
+        for first, block in sample_chunks(samples, block_size):
+            u_pred = predict_in_chunks(
+                state_predictor, t_test, block, chunk_size=config.state_chunk_size,
+                label="states",
+            )[0]
+            f_pred = predict_in_chunks(
+                residual_predictor, training.t_f_train, block,
+                chunk_size=config.residual_chunk_size, label="ODE residual",
+            )[0]
+            moments.add(u_pred)
+            mse_tables.append(
+                mse_by_sample(u_pred, u_test, in_train, scale, f_pred, first_sample=first + 1)
+            )
+            logger.info(f"samples {first + 1}-{first + len(u_pred)} of {num_samples} predicted")
+            del u_pred, f_pred
+        mse_table = pd.concat(mse_tables, ignore_index=True)
 
     with stage("predicting the functions"):
         t_functions = t_test[::config.function_stride]
+        blocks = [
+            function_predictor(t_functions, block)
+            for _, block in sample_chunks(samples, block_size)
+        ]
         function_preds = dict(
-            zip(function_names, model.predict(t_functions, samples, processes[1:], pde_fn=None))
+            zip(function_names, [np.concatenate(parts, axis=0) for parts in zip(*blocks)])
         )
         # R_0 varies in time because the inferred functions do; it is computed per sample.
         r_zero_preds = r_zero_functions(function_preds, constants)
@@ -87,7 +118,7 @@ def run_experiment(
 
     with stage("statistics and predictions.npz"):
         test_by_name = {name: dataset.state(name) for name in STATE_NAMES}
-        mu_by_name, std_by_name = state_statistics(u_pred, scale)
+        mu_by_name, std_by_name = moments.statistics(scale)
         function_preds = {**function_preds, **r_zero_preds}
         function_mu = {name: np.mean(pred, axis=0) for name, pred in function_preds.items()}
         function_std = {name: np.std(pred, axis=0) for name, pred in function_preds.items()}
@@ -137,15 +168,7 @@ def run_experiment(
             t_test, test_by_name["Y_m1_h"], mu_by_name["Y_m1_h"], std_by_name["Y_m1_h"],
         )
 
-    with stage("predicting the ODE residual"):
-        f_pred = predict_in_chunks(
-            model, training.t_f_train, samples, processes,
-            pde_fn=residual_fn(training.N, scale, constants, config),
-            chunk_size=config.residual_chunk_size, label="ODE residual",
-        )[0]
-
     with stage("MSE by sample"):
-        mse_table = mse_by_sample(u_pred, u_test, in_train, scale, f_pred)
         mse_table.to_csv(out_dir / "mse_by_sample.csv", index=False)
         plotting.plot_mse_by_sample(out_dir / "mse_by_sample.png", mse_table)
         logger.info(

@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+- The post-processing streams over the HMC samples: the states and the ODE residual are
+  predicted `sample_chunk_size` (200) samples at a time, keeping only the states' running
+  mean and std and each sample's MSE. Peak memory no longer grows with `--num-samples`
+  (10,000 samples would have needed about 400 GB). The prediction graphs are built once
+  with placeholders (`predict.Predictor`), because every `model.predict` call adds to
+  NeuraLUQ's TF1 graph. The steps "predicting the states" and "predicting the ODE
+  residual" are now one step, "predicting the states and the ODE residual".
 - The training points are now drawn from a random 80% of the rows over the whole time range
   (`--train-sampling random`, the default, seeded by `--seed`), instead of the first 80%,
   after which the predictions drifted. `--train-sampling first` gives the old split. The

@@ -16,13 +16,15 @@ from geo_stego_py.pipeline import run_experiment
 @pytest.mark.slow
 def test_smoke_run_writes_every_output(data_path, tmp_path, fresh_graph, caplog):
     caplog.set_level("INFO", logger="geo_stego_py")
-    config = ExperimentConfig(n_train_points=2000, num_samples=10, num_burnin=20)
+    # blocks of 4, 4 and 2 samples exercise the streamed post-processing
+    config = ExperimentConfig(n_train_points=2000, num_samples=10, num_burnin=20,
+                              sample_chunk_size=4)
     result = run_experiment(data_path, tmp_path, config)
     for name in output_files(config.function_names()):
         assert (tmp_path / name).is_file(), name
     assert 0.0 <= result["acceptance_rate"] <= 1.0
     table = pd.read_csv(tmp_path / "mse_by_sample.csv")
-    assert len(table) == 10
+    assert len(table) == 10 and list(table["sample"]) == list(range(1, 11))
     # z.png shows z, the reported classic cases; I_1 + I_2 + Y_m1_c is gone.
     assert not any(key.startswith("infected") for key in np.load(tmp_path / "predictions.npz"))
     predictions = np.load(tmp_path / "predictions.npz")
@@ -35,11 +37,10 @@ def test_smoke_run_writes_every_output(data_path, tmp_path, fresh_graph, caplog)
     assert starts == [
         "START loading data",
         "START building the model and HMC sampling",
-        "START predicting the states",
+        "START predicting the states and the ODE residual",
         "START predicting the functions",
         "START statistics and predictions.npz",
         "START plots",
-        "START predicting the ODE residual",
         "START MSE by sample",
     ]
 

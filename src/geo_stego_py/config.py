@@ -144,7 +144,10 @@ class ExperimentConfig:
     inferred_constants: tuple = ()
 
     # Post-processing. The functions are smooth, so a thinned time grid is enough for
-    # them. Chunk sizes bound the peak memory of predictions (see predict_in_chunks).
+    # them. Chunk sizes bound the peak memory of predictions (see predict_in_chunks):
+    # `sample_chunk_size` HMC samples at a time, each over `state_chunk_size` time points
+    # (or `residual_chunk_size` for the ODE residual).
+    sample_chunk_size: int = 200
     function_stride: int = 100
     state_chunk_size: int = 20000
     residual_chunk_size: int = 2000
