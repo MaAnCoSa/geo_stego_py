@@ -221,6 +221,24 @@ every week-to-week wiggle of the real data. Over the training weeks, the real co
 scatter by about 0.23–0.27 of their std around a 3-week moving average, and by about
 0.32–0.37 around the synthetic fit, so 0.3 is a starting value at that level.
 
+The setup that works best so far also infers theta and the alphas, tightens the z equation
+(see `equation_sigma` in [Tuning the settings](#tuning-the-settings)), and uses a longer
+burn-in:
+
+```bash
+$ geo-stego-py --data data/combined_cols.csv --state-noise z=0.3 Y_m1_h=0.3 \
+    --pde-sigma f12=2e-5 --infer theta alpha_c alpha_h \
+    --train-sampling random --seed 1234 --num-burnin 1000
+```
+
+On the cluster (job 2266649) it gave an acceptance rate of 0.765, beta_H 0.0476 and
+beta_M 0.0403 (regressed 0.0483 and 0.0407) and alpha_c 1.724 (1.726). Only the ratio
+theta / (alpha_h + mu_H) is identifiable, not theta and alpha_h separately. With the old
+split (`--train-sampling first`), every state levelled off after the end of training at
+t = 47.8, and Y_m1_h showed a tail there. The first random-split run, with the default
+burn-in of 300 and seed 666, had not converged and sent beta_H to about 0, so check
+`mse_by_sample.png` before trusting a run.
+
 ### Using your own data
 
 Your dataset must follow the same model: the 12 states of the two-strain dengue model with
@@ -345,7 +363,7 @@ Each run writes these files to its output folder:
 
 | File | Contents |
 |---|---|
-| `functions_summary.csv` | Mean, range and std of each inferred function, and of R_0c, R_0h and R_0, over the training and held-out ranges, with its initial and reference values |
+| `functions_summary.csv` | Mean, range and std of each inferred function, and of R_0c, R_0h and R_0, over the training and held-out ranges, with its initial and reference values. With the random split both ranges cover the whole time range, so their rows are nearly equal. |
 | `beta_H.png`, `beta_M.png`, and `theta.png`, `alpha_c.png`, `alpha_h.png` when inferred | Each inferred function with a ±2 std band and its reference value |
 | `comparison_grid.png` | All 12 states, data against prediction |
 | `z.png` | z, the reported classic fever cases (z = p · (I_1 + I_2 + Y_m1_c)) |
@@ -422,15 +440,26 @@ geo-stego-py --out-dir "results/run_$SLURM_JOB_ID"
 After a job ends, `sacct -j <job id> --format=JobID,State,Elapsed,ReqMem,MaxRSS` shows
 how much memory it requested and how much it used.
 
+**Long runs.** On the cluster, an HMC step of the best setup above (10,000 training points,
+50 leapfrog steps, five inferred functions) took about 1.2 s on one CPU, so the sampling
+time is about `1.2 s × (num_burnin + num_samples)`. HMC shows no progress while it runs and
+a job killed at its time limit loses everything, so ask for about twice that. Predicting
+the states and the ODE residual afterwards took about 33 s per 200 samples. Memory does
+not grow with `num_samples`, so 10,000 samples need about the same as 200 (about 10 GB;
+ask for 32 GB to be safe). For example, `--num-burnin 1000 --num-samples 10000` takes
+about 3.7 h of sampling and 30 min of predictions: ask for `--time=08:00:00`. Check
+`usable CPUs` at the top of `run.log`: if it says 1, the job got one CPU whatever
+`--cpus-per-task` says.
+
 ## Layout
 
 | Module | Contents |
 |---|---|
 | `config` | State names, `ODEConstants`, `ExperimentConfig`, which constants can be inferred, and the defaults for the example dataset |
-| `data` | Loading a dataset, the 80% train split, thinning and scaling |
+| `data` | Loading a dataset, the 80% train split (random or by time), thinning and scaling |
 | `ode` | The 13 ODE residuals |
 | `model` | Processes, likelihoods and the HMC sampler |
-| `predict` | Chunked predictions and summaries |
+| `predict` | Predictions (graphs built once, chunked over time points and streamed over blocks of samples), running state statistics and summaries |
 | `plotting` | Figures |
 | `pipeline`, `cli` | The full experiment and its command line |
 | `neuraluq` | The vendored NeuraLUQ (see [Differences from NeuralUQ](#differences-from-neuraluq)) |
@@ -472,8 +501,9 @@ $ pytest                   # also a short end-to-end HMC run (~1 min)
 $ GEO_STEGO_RESULTS=results/my_run pytest tests/test_pipeline.py   # compare a full run to the baseline
 ```
 
-The baseline test only applies to the example dataset with the default settings. It
-checks that code changes don't change the results.
+The baseline test only applies to the example dataset with the default settings of
+2026-11-27, which used the old split by time: compare against a run made with
+`--train-sampling first`. It checks that code changes don't change the results.
 
 ## Contributing
 

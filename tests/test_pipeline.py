@@ -52,7 +52,8 @@ def test_cli_refuses_to_overwrite_results(data_path, tmp_path):
 
 
 # Regression baseline: the full run of 2026-11-27 (results/betas_2026-11-27). Point
-# GEO_STEGO_RESULTS at the output folder of a full-size run to compare it.
+# GEO_STEGO_RESULTS at the output folder of a full-size run to compare it (that run used
+# the split by time, so make the run with --train-sampling first).
 BASELINE_RESULTS = os.environ.get("GEO_STEGO_RESULTS")
 
 
