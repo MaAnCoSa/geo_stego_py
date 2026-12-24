@@ -32,6 +32,11 @@ class TrainingSet:
     f_train: np.ndarray
     N: np.float32  # total host population, scaled
     in_train: np.ndarray  # (N,) bool: the dataset rows of the training range; the rest is held out
+    # The observed weekly points of `weekly_states` in the training range (see
+    # weekly_points): times (W, 1) and scaled values (W, len(weekly_states)).
+    weekly_states: tuple = ()
+    t_weekly: np.ndarray = None
+    u_weekly: np.ndarray = None
 
 
 def load_data(path):
@@ -48,13 +53,15 @@ def train_split_index(num_points):
     return int(num_points - (num_points / 5))
 
 
-def make_training_set(dataset, n_train_points, scale, sampling="random", seed=0):
+def make_training_set(dataset, n_train_points, scale, sampling="random", seed=0, weekly_states=()):
     """Picks the training range, thins it to about `n_train_points` points and divides by `scale`.
 
     sampling="random": the training range is a random 80% of the rows, spread over the whole
     time range, and `n_train_points` of them (sorted by time) are the training points.
     sampling="first": the training range is the first 80% of the rows, thinned with a fixed
     stride (the split of runs before 2026-12-20); the held-out rows are then a forecast.
+
+    `weekly_states` also gets their observed weekly points that fall in the training range.
     """
     num_rows = len(dataset.t)
     train_idx = train_split_index(num_rows)
@@ -73,4 +80,29 @@ def make_training_set(dataset, n_train_points, scale, sampling="random", seed=0)
     u_train = dataset.u[rows] / scale
     t_f_train, f_train = t_train.copy(), np.zeros_like(t_train)
     N = (dataset.n / scale).astype(np.float32)
-    return TrainingSet(t_train, u_train, t_f_train, f_train, N, in_train)
+    t_weekly, u_weekly = weekly_points(dataset, weekly_states, in_train)
+    return TrainingSet(
+        t_train, u_train, t_f_train, f_train, N, in_train,
+        tuple(weekly_states), t_weekly, u_weekly / scale,
+    )
+
+
+def weekly_points(dataset, names, in_train):
+    """The observed points of weekly real-data columns, such as z and Y_m1_h in
+    combined_cols.csv, at the middle of each week (t = w + 0.5) inside the training range.
+
+    Those columns are weekly counts interpolated linearly between the week middles, so only
+    these points are observations; the rows between them add no information. Returns the
+    times (W, 1) and the values (W, len(names)) of the weeks whose nearest row is in
+    `in_train`.
+    """
+    t = dataset.t[:, 0]
+    t_week = np.arange(np.floor(t[0]), np.ceil(t[-1])) + 0.5
+    t_week = t_week[(t_week >= t[0]) & (t_week <= t[-1])]
+    nearest = np.clip(np.searchsorted(t, t_week), 1, len(t) - 1)
+    nearest -= (t_week - t[nearest - 1]) < (t[nearest] - t_week)
+    t_week = t_week[in_train[nearest]]
+    values = np.zeros([len(t_week), len(names)])
+    for j, name in enumerate(names):
+        values[:, j] = np.interp(t_week, t, dataset.state(name)[:, 0])
+    return t_week.reshape([-1, 1]), values

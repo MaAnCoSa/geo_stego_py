@@ -8,7 +8,13 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .config import INFERABLE_CONSTANTS, TRAIN_SAMPLINGS, ExperimentConfig, output_files
+from .config import (
+    INFERABLE_CONSTANTS,
+    STATE_NAMES,
+    TRAIN_SAMPLINGS,
+    ExperimentConfig,
+    output_files,
+)
 from .logs import environment_summary, logger, memory_usage_gb, setup_logging
 
 def parse_args(argv=None):
@@ -44,6 +50,11 @@ def parse_args(argv=None):
                         metavar="STATE=NOISE",
                         help="data likelihood noise for single states, replacing the default "
                              f"{defaults.noise}: e.g. z=0.3 Y_m1_h=0.3 for columns of real data")
+    parser.add_argument("--weekly-states", nargs="+", choices=STATE_NAMES, default=[],
+                        metavar="STATE",
+                        help="states of weekly real data, e.g. z Y_m1_h: their data likelihood "
+                             "uses only the observed weekly points (t = week + 0.5), not every "
+                             "training point (default: none)")
     parser.add_argument("--pde-sigma", nargs="+", type=state_noise_pair, default=[],
                         metavar="EQUATION=SIGMA",
                         help="ODE likelihood sigma for single equations f1 to f13, replacing "
@@ -70,6 +81,7 @@ def build_config(args):
         num_burnin=args.num_burnin,
         seed=args.seed,
         state_noise=tuple(args.state_noise),
+        weekly_states=tuple(args.weekly_states),
         equation_sigma=tuple(args.pde_sigma),
         inferred_constants=tuple(args.infer),
     )

@@ -61,3 +61,40 @@ def test_training_set_random(dataset):
 def test_training_set_rejects_unknown_sampling(dataset):
     with pytest.raises(ValueError):
         make_training_set(dataset, n_train_points=100, scale=1e5, sampling="last")
+
+
+def test_weekly_points_are_the_week_middles_in_the_training_range(dataset):
+    training = make_training_set(
+        dataset, n_train_points=10_000, scale=1e5, seed=666, weekly_states=("z", "Y_m1_h")
+    )
+    assert training.weekly_states == ("z", "Y_m1_h")
+    t_weekly = training.t_weekly[:, 0]
+    assert set(t_weekly) <= set(np.arange(27, 53) + 0.5)
+    rows = np.abs(dataset.t[:, 0][None, :] - t_weekly[:, None]).argmin(axis=1)
+    assert training.in_train[rows].all()
+    # about 80% of the 26 weeks
+    assert 15 <= len(t_weekly) <= 25
+    assert training.u_weekly.shape == (len(t_weekly), 2)
+    np.testing.assert_allclose(
+        training.u_weekly, dataset.u[rows][:, [11, 9]] / 1e5, rtol=1e-3, atol=1e-12
+    )
+
+
+def test_weekly_points_of_combined_data_are_the_real_counts(data_path):
+    from geo_stego_py.data import load_data, weekly_points
+
+    combined = load_data(data_path.parent / "combined_cols.csv")
+    real = np.loadtxt(data_path.parent / "unused" / "real_cols.csv", delimiter=",",
+                      skiprows=1, usecols=(0, 1, 2), max_rows=26)
+    t_weekly, u_weekly = weekly_points(
+        combined, ("z", "Y_m1_h"), np.ones(len(combined.t), dtype=bool)
+    )
+    np.testing.assert_array_equal(t_weekly[:, 0], real[:, 0] + 0.5)
+    # the time grid has no row exactly at the week middles, so the peaks are cut by < 0.01
+    np.testing.assert_allclose(u_weekly * 7, real[:, 1:], atol=0.01)
+
+
+def test_no_weekly_states_gives_no_weekly_points(dataset):
+    training = make_training_set(dataset, n_train_points=100, scale=1e5)
+    assert training.weekly_states == ()
+    assert training.u_weekly.shape == (len(training.t_weekly), 0)

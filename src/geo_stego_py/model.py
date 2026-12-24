@@ -3,7 +3,7 @@
 import numpy as np
 
 from . import neuraluq as neuq
-from .config import FRACTION_FUNCTIONS, INITIAL_VALUES, ODE_CONSTANTS
+from .config import FRACTION_FUNCTIONS, INITIAL_VALUES, ODE_CONSTANTS, STATE_NAMES
 from .logs import logger
 from .neuraluq import variables as neuq_vars
 from .neuraluq.config import tf
@@ -107,10 +107,29 @@ def build_model(training, config, initial_values=INITIAL_VALUES, constants=ODE_C
     # to the channel's own std doesn't explode at initialization, and preserves the
     # information needed to fit the small-magnitude columns.
     sigma_u = config.data_sigmas(channel_scale)
-    likelihood_u = neuq.likelihoods.Normal(
-        inputs=training.t_train, targets=training.u_train, processes=[processes[0]],
-        sigma=sigma_u,
-    )
+    weekly = [STATE_NAMES.index(name) for name in config.weekly_states]
+    dense = [i for i in range(len(STATE_NAMES)) if i not in weekly]
+    data_likelihoods = [
+        neuq.likelihoods.Normal(
+            inputs=training.t_train, targets=training.u_train[:, dense],
+            processes=[processes[0]], out_dims=[dense if weekly else None],
+            sigma=sigma_u[dense],
+        )
+    ]
+    if weekly:
+        # The weekly states are observed only at their weekly points (see
+        # ExperimentConfig.weekly_states).
+        if training.weekly_states != tuple(config.weekly_states):
+            raise ValueError(
+                f"the training set has weekly points of {training.weekly_states}, "
+                f"the config asks for {config.weekly_states}"
+            )
+        data_likelihoods.append(
+            neuq.likelihoods.Normal(
+                inputs=training.t_weekly, targets=training.u_weekly,
+                processes=[processes[0]], out_dims=[weekly], sigma=sigma_u[weekly],
+            )
+        )
     likelihood_f = neuq.likelihoods.Normal(
         inputs=training.t_f_train,
         targets=training.f_train,
@@ -120,7 +139,7 @@ def build_model(training, config, initial_values=INITIAL_VALUES, constants=ODE_C
     )
     model = neuq.models.Model(
         processes=processes,
-        likelihoods=[likelihood_u, likelihood_f],
+        likelihoods=data_likelihoods + [likelihood_f],
     )
     return model, processes
 

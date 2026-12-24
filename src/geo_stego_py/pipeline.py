@@ -51,7 +51,8 @@ def run_experiment(
     with stage("loading data"):
         dataset = load_data(data_path)
         training = make_training_set(
-            dataset, config.n_train_points, scale, config.train_sampling, config.seed
+            dataset, config.n_train_points, scale, config.train_sampling, config.seed,
+            config.weekly_states,
         )
         in_train = training.in_train
         # Only a split by time has an end of training data to mark in the plots.
@@ -61,6 +62,12 @@ def run_experiment(
             f"{in_train.sum()} rows in the training range, {len(training.t_train)} training "
             f"points from t={training.t_train[0, 0]:.2f} to t={training.t_train[-1, 0]:.2f}"
         )
+        if config.weekly_states:
+            logger.info(
+                f"{', '.join(config.weekly_states)}: data likelihood on "
+                f"{len(training.t_weekly)} weekly points only, at t = "
+                + " ".join(f"{t:g}" for t in training.t_weekly[:, 0])
+            )
 
     with stage("building the model and HMC sampling"):
         processes, samples, model, acceptance_rate = build_and_sample(

@@ -177,3 +177,42 @@ def test_equation_sigma_must_name_equations():
     for name in ("f0", "f14", "z"):
         with pytest.raises(ValueError):
             ExperimentConfig(equation_sigma=((name, 1e-4),))
+
+
+def test_weekly_states_must_be_distinct_states():
+    for bad in (("infected",), ("z", "z")):
+        with pytest.raises(ValueError):
+            ExperimentConfig(weekly_states=bad)
+
+
+def _data_likelihoods(training, config):
+    from geo_stego_py.model import build_model
+
+    model, _ = build_model(training, config)
+    return model.likelihoods[:-1]
+
+
+def test_default_data_likelihood_uses_every_state_at_every_training_point(fresh_graph, dataset):
+    from geo_stego_py.data import make_training_set
+
+    training = make_training_set(dataset, n_train_points=100, scale=1e5)
+    (likelihood,) = _data_likelihoods(training, ExperimentConfig(n_train_points=100))
+    assert likelihood.out_dims == [None]
+    assert likelihood.targets.shape == (100, 12)
+
+
+def test_weekly_states_get_their_own_likelihood_on_weekly_points(fresh_graph, dataset):
+    from geo_stego_py.data import make_training_set
+
+    config = ExperimentConfig(
+        n_train_points=100, weekly_states=("z", "Y_m1_h"),
+        state_noise=(("z", 0.3), ("Y_m1_h", 0.3)),
+    )
+    training = make_training_set(dataset, 100, 1e5, weekly_states=config.weekly_states)
+    dense, weekly = _data_likelihoods(training, config)
+    assert dense.out_dims == [[0, 1, 2, 3, 4, 5, 6, 7, 8, 10]]
+    assert dense.targets.shape == (100, 10)
+    assert weekly.out_dims == [[11, 9]]
+    assert weekly.targets.shape == (len(training.t_weekly), 2)
+    with pytest.raises(ValueError):
+        _data_likelihoods(make_training_set(dataset, 100, 1e5), config)

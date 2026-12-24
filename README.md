@@ -228,16 +228,44 @@ burn-in:
 ```bash
 $ geo-stego-py --data data/combined_cols.csv --state-noise z=0.3 Y_m1_h=0.3 \
     --pde-sigma f12=2e-5 --infer theta alpha_c alpha_h \
-    --train-sampling random --seed 1234 --num-burnin 1000
+    --train-sampling random --seed 1234 --num-burnin 1000 --num-samples 4000
 ```
 
-On the cluster (job 2266649) it gave an acceptance rate of 0.765, beta_H 0.0476 and
-beta_M 0.0403 (regressed 0.0483 and 0.0407) and alpha_c 1.724 (1.726). Only the ratio
+On the cluster with 4,000 samples (job 2281742) it gave an acceptance rate of 0.452,
+beta_H 0.0485 and beta_M 0.0406 (regressed 0.0483 and 0.0407), alpha_c 1.789 (1.726) and
+an average R_0 of 1.592 (1.616). The data MSE was 0.0048 on the training rows and 0.0049 on
+the held-out rows. The same setup with the default 200 samples (job 2266649) gave
+beta_H 0.0476, beta_M 0.0403 and alpha_c 1.724. Even at 4,000 samples the data MSE still
+falls slowly, and theta and alpha_h move together along the ratio below (the mean theta of
+each block of 500 samples goes from 0.010 to 0.034). Only the ratio
 theta / (alpha_h + mu_H) is identifiable, not theta and alpha_h separately. With the old
 split (`--train-sampling first`), every state levelled off after the end of training at
 t = 47.8, and Y_m1_h showed a tail there. The first random-split run, with the default
 burn-in of 300 and seed 666, had not converged and sent beta_H to about 0, so check
 `mse_by_sample.png` before trusting a run.
+
+The real `z` and `Y_m1_h` are only observed once a week; the rows between the week middles
+are a linear interpolation. By default every training point is a data point for every
+state, so with 10,000 training points each real week counts about 385 times. In the
+10,000-sample run of that setup (cluster job 2274398) the chain drifted after about 5,000
+samples to a state where Y_m1_h follows the week-to-week noise (two humps around
+t = 42–45). The held-out MSE could not show it, because the held-out rows lie on the same
+interpolation. `--weekly-states` keeps the data likelihood of the named states to their
+observed weekly points (t = w + 0.5) in the training range; the other states keep every
+training point:
+
+```bash
+$ geo-stego-py --data data/combined_cols.csv --state-noise z=0.3 Y_m1_h=0.3 \
+    --weekly-states z Y_m1_h --pde-sigma f12=2e-5 --infer theta alpha_c alpha_h \
+    --train-sampling random --seed 1234 --num-burnin 1000
+```
+
+With the random split, 23 of the 26 weeks fall in the training range for seed 1234.
+Leaving out `--weekly-states` gives the earlier setup, which is still the one of the best
+run (job 2281742 above). With weekly points, each real week weighs about 385 times less
+than before, so the real data barely informs the parameters, and z and Y_m1_h follow
+mostly the ODE. Short local tests (600 burn-in steps, 200 samples) had not converged
+either with or without `--weekly-states`; it has not yet been tested with a longer run.
 
 ### Using your own data
 
@@ -303,6 +331,7 @@ repeat with longer runs.
 | `prior_sigma_u`, `prior_sigma_functions` | 0.5, 1.0 | Prior std of the network weights. |
 | `noise` | 0.1 | Data likelihood: each state's sigma is `noise` times its std in the training data. Raise it for noisy data. |
 | `state_noise` | () | `(state, noise)` pairs that replace `noise` for single states, e.g. `(("z", 0.3), ("Y_m1_h", 0.3))` for columns of real data. If the predictions follow the noise of a column, raise its value; if they miss its trend, lower it. |
+| `weekly_states` | () | States of weekly data (`--weekly-states`), e.g. `("z", "Y_m1_h")`: their data likelihood uses only the observed weekly points in the training range, not every training point. See [Real case data](#real-case-data). |
 | `pde_sigma`, `pde_sigma_f10` | 0.02, 0.0005 | ODE likelihood sigmas: one for every equation, and a tighter one for f10 (Y_m1_h). Smaller values enforce the ODE more strictly. |
 | `equation_sigma` | () | `(equation, sigma)` pairs that replace the ODE likelihood sigma for single equations, e.g. `(("f12", 2e-4),)`. In scaled units f12 (the z equation) is of order 1e-4, so with 0.02 it places almost no constraint on z. |
 | `num_samples` | 200 | HMC samples kept. More samples give better statistics, but cost time and memory. |
@@ -449,7 +478,9 @@ not grow with `num_samples`, so 10,000 samples need about the same as 200 (about
 ask for 32 GB to be safe). For example, `--num-burnin 1000 --num-samples 10000` takes
 about 3.7 h of sampling and 30 min of predictions: ask for `--time=08:00:00`. Check
 `usable CPUs` at the top of `run.log`: if it says 1, the job got one CPU whatever
-`--cpus-per-task` says.
+`--cpus-per-task` says. With `--cpus-per-task=8` (jobs 2274398 and 2281742) a step took
+0.59 s and 200 samples were predicted in about 10.5 s: after 1,000 burn-in steps, 4,000
+samples took 54 min in all and 10,000 samples 1 h 57 min, with a peak of about 9.4 GB.
 
 ## Layout
 

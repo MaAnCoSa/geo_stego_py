@@ -121,6 +121,13 @@ class ExperimentConfig:
     # (state name, noise) pairs that replace `noise` for those states, e.g. for columns of
     # real, noisy data: (("z", 0.3), ("Y_m1_h", 0.3)) for combined_cols.csv.
     state_noise: tuple = ()
+    # States of weekly real data, e.g. ("z", "Y_m1_h") for combined_cols.csv: their data
+    # likelihood only uses the observed weekly points (data.weekly_points), not the
+    # training points, which are mostly a linear interpolation between them. The default
+    # () uses every training point for every state, as the runs up to 2026-12-24 did; with
+    # 10,000 points that weights each real week about 385 times and let Y_m1_h follow the
+    # week-to-week noise (job 2274398).
+    weekly_states: tuple = ()
     # ODE likelihood sigma, the same for every equation except f10 (Y_m1_h), which is
     # tightened because its terms are far smaller than 0.02. This was tuned when theta was
     # also inferred (f10 is theta's most direct evidence); tightening every equation, or f9
@@ -160,6 +167,11 @@ class ExperimentConfig:
         unknown_states = [name for name, _ in self.state_noise if name not in STATE_NAMES]
         if unknown_states:
             raise ValueError(f"state_noise names must be states, got {unknown_states}")
+        unknown_weekly = [name for name in self.weekly_states if name not in STATE_NAMES]
+        if unknown_weekly or len(set(self.weekly_states)) != len(self.weekly_states):
+            raise ValueError(
+                f"weekly_states must be distinct state names, got {self.weekly_states}"
+            )
         equations = [f"f{i}" for i in range(1, 14)]
         unknown_equations = [name for name, _ in self.equation_sigma if name not in equations]
         if unknown_equations:

@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- `--weekly-states` (`ExperimentConfig.weekly_states`): the named states of weekly real data,
+  such as `z` and `Y_m1_h` in `combined_cols.csv`, get a data likelihood on their observed
+  weekly points (t = w + 0.5) in the training range only, instead of on every training
+  point. By default no state is weekly, so default runs are unchanged. The best run so far
+  (job 2281742, 4,000 samples) does not use it.
 - The post-processing streams over the HMC samples: the states and the ODE residual are
   predicted `sample_chunk_size` (200) samples at a time, keeping only the states' running
   mean and std and each sample's MSE. Peak memory no longer grows with `--num-samples`
