@@ -45,6 +45,30 @@ def test_smoke_run_writes_every_output(data_path, tmp_path, fresh_graph, caplog)
     ]
 
 
+@pytest.mark.slow
+def test_pinn_smoke_run_writes_every_output(data_path, tmp_path, fresh_graph, caplog):
+    caplog.set_level("INFO", logger="geo_stego_py")
+    config = ExperimentConfig(method="pinn", n_train_points=2000, num_iterations=20)
+    result = run_experiment(data_path, tmp_path, config)
+    for name in output_files(config.function_names()):
+        assert (tmp_path / name).is_file(), name
+    assert result["acceptance_rate"] is None
+    assert np.isfinite(result["final_loss"])
+    # The trained weights are one "sample", with zero std.
+    assert len(pd.read_csv(tmp_path / "mse_by_sample.csv")) == 1
+    assert np.all(np.load(tmp_path / "predictions.npz")["beta_H_std"] == 0)
+    starts = [r.getMessage() for r in caplog.records if r.getMessage().startswith("START")]
+    assert starts[1] == "START building the model and PINN training"
+
+
+def test_cli_passes_the_pinn_settings():
+    from geo_stego_py.cli import build_config, parse_args
+
+    _, args = parse_args(["--method", "pinn", "--num-iterations", "50", "--learning-rate", "0.01"])
+    config = build_config(args)
+    assert (config.method, config.num_iterations, config.learning_rate) == ("pinn", 50, 0.01)
+
+
 def test_cli_refuses_to_overwrite_results(data_path, tmp_path):
     (tmp_path / "functions_summary.csv").write_text("old")
     with pytest.raises(SystemExit):

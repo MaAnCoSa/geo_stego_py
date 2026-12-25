@@ -62,6 +62,26 @@ def anchored_sigmoid(value):
     return lambda x: tf.math.sigmoid(logit + x)
 
 
+def network_variables(layers, prior_sigma, config):
+    """The weights of one network: a N(0, prior_sigma^2) prior to sample with HMC, or, for
+    the deterministic PINN, trainable weights with the matching L2 penalty.
+
+    The penalty sum(w^2) / (2 prior_sigma^2) is the prior's negative log-density, but
+    NeuraLUQ's Trainable applies it to the weights only, not to the biases. Trainable
+    weights start at random (Glorot) values: from all-zero weights, as HMC starts, every
+    hidden unit would get the same gradient and stay equal to the others.
+    """
+    if config.method == "hmc":
+        return {"prior": neuq_vars.fnn.Samplable(layers=layers, mean=0, sigma=prior_sigma)}
+    return {
+        "posterior": neuq_vars.fnn.Trainable(
+            layers=layers,
+            initializer=tf.glorot_normal_initializer(),
+            regularizer=lambda w: tf.reduce_sum(w ** 2) / (2 * prior_sigma ** 2),
+        )
+    }
+
+
 def build_processes(u_train, config, initial_values=INITIAL_VALUES):
     """The state network u(t) and one network per inferred function.
 
@@ -78,7 +98,7 @@ def build_processes(u_train, config, initial_values=INITIAL_VALUES):
             input_transform=input_scaling,
             output_transform=scaled_softplus(channel_mean, channel_scale),
         ),
-        prior=neuq_vars.fnn.Samplable(layers=layers_u, mean=0, sigma=config.prior_sigma_u),
+        **network_variables(layers_u, config.prior_sigma_u, config),
     )
     layers_functions = list(config.layers_functions)
     function_processes = [
@@ -91,9 +111,7 @@ def build_processes(u_train, config, initial_values=INITIAL_VALUES):
                     else anchored_softplus(initial_values[name])
                 ),
             ),
-            prior=neuq_vars.fnn.Samplable(
-                layers=layers_functions, mean=0, sigma=config.prior_sigma_functions
-            ),
+            **network_variables(layers_functions, config.prior_sigma_functions, config),
         )
         for name in config.function_names()
     ]
@@ -101,7 +119,13 @@ def build_processes(u_train, config, initial_values=INITIAL_VALUES):
 
 
 def build_model(training, config, initial_values=INITIAL_VALUES, constants=ODE_CONSTANTS):
-    """The model: priors on the networks, a data likelihood and an ODE likelihood."""
+    """The model: priors on the networks, a data likelihood and an ODE likelihood.
+
+    With config.method == "pinn", the same model with trainable weights and MSE losses
+    (see build_pinn_model).
+    """
+    if config.method == "pinn":
+        return build_pinn_model(training, config, initial_values, constants)
     processes, channel_scale = build_processes(training.u_train, config, initial_values)
     # scaled_softplus starts each channel at its own mean, so a per-channel sigma tied
     # to the channel's own std doesn't explode at initialization, and preserves the
@@ -144,6 +168,50 @@ def build_model(training, config, initial_values=INITIAL_VALUES, constants=ODE_C
     return model, processes
 
 
+def build_pinn_model(training, config, initial_values=INITIAL_VALUES, constants=ODE_CONSTANTS):
+    """The deterministic PINN: the networks of build_model, trained to the minimum of the
+    same negative log-posterior.
+
+    NeuraLUQ's MSE loss is multiplier * mean((out - targets)^2) with one scalar multiplier,
+    so each term is divided by its per-channel sigma inside `pde`, and the multiplier
+    turns the mean into a sum over points and channels, halved. Each loss then equals the
+    negative log-density of the matching Normal likelihood of build_model, up to a constant.
+    """
+    processes, channel_scale = build_processes(training.u_train, config, initial_values)
+    sigma_u = config.data_sigmas(channel_scale)
+    weekly = [STATE_NAMES.index(name) for name in config.weekly_states]
+    dense = [i for i in range(len(STATE_NAMES)) if i not in weekly]
+    if weekly and training.weekly_states != tuple(config.weekly_states):
+        raise ValueError(
+            f"the training set has weekly points of {training.weekly_states}, "
+            f"the config asks for {config.weekly_states}"
+        )
+
+    def data_loss(t, u, channels):
+        sigma = tf.constant(sigma_u[channels], tf.float32)
+        return neuq.likelihoods.MSE(
+            inputs=t, targets=u / sigma_u[channels], processes=[processes[0]],
+            pde=lambda _, u_out: tf.gather(u_out, channels, axis=-1) / sigma,
+            multiplier=u.size / 2,
+        )
+
+    losses = [data_loss(training.t_train, training.u_train[:, dense], dense)]
+    if weekly:
+        losses.append(data_loss(training.t_weekly, training.u_weekly, weekly))
+    residual = residual_fn(training.N, config.scale, constants, config)
+    sigma_f = config.pde_sigmas()
+    sigma_f_tf = tf.constant(sigma_f, tf.float32)
+    losses.append(
+        neuq.likelihoods.MSE(
+            inputs=training.t_f_train, targets=training.f_train, processes=processes,
+            pde=lambda *args: residual(*args) / sigma_f_tf,
+            multiplier=len(training.t_f_train) * len(sigma_f) / 2,
+        )
+    )
+    model = neuq.models.Model(processes=processes, likelihoods=losses)
+    return model, processes
+
+
 def residual_fn(N, scale, constants=ODE_CONSTANTS, config=None):
     """The ODE residual as a function of (t, u, *functions).
 
@@ -167,6 +235,34 @@ def make_hmc(config):
         leapfrog_step=config.leapfrog_step,
         seed=config.seed,
     )
+
+
+@neuq.utils.timer
+def build_and_train(training, config, initial_values=INITIAL_VALUES, constants=ODE_CONSTANTS):
+    """Builds the deterministic PINN and trains it with Adam.
+
+    NeuraLUQ's deep ensemble (DEns) with one member trains the networks once. Returns the
+    processes, the trained weights (as one "sample", in the layout of HMC samples), the
+    model and the final loss.
+    """
+    # Graph-level seed: the random starting weights depend on `config.seed`.
+    tf.set_random_seed(config.seed)
+    model, processes = build_model(training, config, initial_values, constants)
+    method = neuq.inferences.DEns(
+        num_samples=1,
+        num_iterations=config.num_iterations,
+        optimizer=tf.train.AdamOptimizer(config.learning_rate),
+    )
+    model.compile(method)
+    logger.info(
+        f"PINN training: {config.num_iterations} Adam iterations (learning rate "
+        f"{config.learning_rate:g}) on {len(training.t_train)} points. The loss is printed "
+        "every 1000 iterations to stdout."
+    )
+    samples = model.run()
+    loss = float(model.sess.run(method.params["optimizer"].loss_op))
+    logger.info(f"PINN training finished; final loss {loss:.6g}")
+    return processes, samples, model, loss
 
 
 @neuq.utils.timer

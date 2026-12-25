@@ -96,9 +96,12 @@ $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir 
 | `--infer` | none | ODE constants to infer as well as the betas: any of `theta`, `alpha_c`, `alpha_h` |
 | `--n-train-points` | 10000 | Training points, taken from the training range (see `--train-sampling`) |
 | `--train-sampling` | `random` | `random`: the training range is a random 80% of the rows over the whole time range; `first`: the first 80% of the time range (the split before 2026-12-20) |
+| `--method` | `hmc` | `hmc`: the B-PINN, sampled with HMC; `pinn`: the deterministic PINN; see [Deterministic PINN](#deterministic-pinn) |
+| `--num-iterations` | 20000 | Adam iterations of the deterministic PINN |
+| `--learning-rate` | 0.001 | Adam learning rate of the deterministic PINN |
 | `--num-samples` | 200 | HMC samples kept |
 | `--num-burnin` | 300 | HMC burn-in steps, which are discarded |
-| `--seed` | 666 | Random seed of the HMC chain and of the random training split |
+| `--seed` | 666 | Random seed of the HMC chain (or of the PINN's starting weights) and of the random training split |
 | `--state-noise` | none | Data likelihood noise for single states, as `STATE=NOISE` pairs, replacing `noise` (0.1) for them; see [Real case data](#real-case-data) |
 | `--pde-sigma` | none | ODE likelihood sigma for single equations, as `EQUATION=SIGMA` pairs (`f1` to `f13`), replacing `pde_sigma` (0.02, or 0.0005 for f10); e.g. `f12=2e-4` |
 
@@ -174,6 +177,27 @@ Things to expect:
   alpha_h (0.572 against 0.769) and theta (0.085 against 0.112) were not. Both act mainly through the
   equation for Y_m1_h (f10), whose terms are very small. The tighter likelihood sigma for
   f10 (`pde_sigma_f10`) was tuned for this case.
+
+### Deterministic PINN
+
+`--method pinn` trains the same networks without uncertainty, as a baseline for the
+B-PINN: Adam minimizes the negative log-posterior that HMC samples, so the result is its
+maximum (the MAP estimate). Each loss is a mean squared error divided by the same per-state
+and per-equation sigmas as the likelihoods, and the weights get the L2 penalty of their
+prior (NeuraLUQ applies it to the weights, not the biases). The weights start at random
+(Glorot) values set by `--seed`, not at zero as in HMC.
+
+```console
+$ geo-stego-py --method pinn --data data/combined_cols.csv \
+    --state-noise z=0.3 Y_m1_h=0.3 --pde-sigma f12=2e-5 --infer theta alpha_c alpha_h \
+    --train-sampling random --seed 1234 --num-iterations 20000 --learning-rate 0.01
+```
+
+The trained weights are treated as one sample, so the outputs are those of an HMC run with
+zero std. The loss is printed to stdout every 1000 iterations, and the final loss goes to
+`run.log`. On 4 CPUs an iteration takes about 40 ms with 10,000 training points. In short
+tests on `combined_cols.csv` (seed 1234, 5000 iterations), a learning rate of 0.01 reached a
+lower loss than 0.001.
 
 ### Basic reproduction number
 
@@ -334,6 +358,8 @@ repeat with longer runs.
 | `weekly_states` | () | States of weekly data (`--weekly-states`), e.g. `("z", "Y_m1_h")`: their data likelihood uses only the observed weekly points in the training range, not every training point. See [Real case data](#real-case-data). |
 | `pde_sigma`, `pde_sigma_f10` | 0.02, 0.0005 | ODE likelihood sigmas: one for every equation, and a tighter one for f10 (Y_m1_h). Smaller values enforce the ODE more strictly. |
 | `equation_sigma` | () | `(equation, sigma)` pairs that replace the ODE likelihood sigma for single equations, e.g. `(("f12", 2e-4),)`. In scaled units f12 (the z equation) is of order 1e-4, so with 0.02 it places almost no constraint on z. |
+| `method` | `"hmc"` | `"hmc"`: the B-PINN, sampled with HMC. `"pinn"`: the deterministic PINN, trained with Adam; see [Deterministic PINN](#deterministic-pinn). |
+| `num_iterations`, `learning_rate` | 20000, 1e-3 | Adam iterations and learning rate of the deterministic PINN. |
 | `num_samples` | 200 | HMC samples kept. More samples give better statistics, but cost time and memory. |
 | `num_burnin` | 300 | HMC steps discarded at the start. The step size adapts during the first 80% of them. |
 | `init_time_step` | 1e-4 | Starting HMC step size. If the acceptance rate is near 0, lower it, or use fewer training points. |
@@ -489,7 +515,7 @@ samples took 54 min in all and 10,000 samples 1 h 57 min, with a peak of about 9
 | `config` | State names, `ODEConstants`, `ExperimentConfig`, which constants can be inferred, and the defaults for the example dataset |
 | `data` | Loading a dataset, the 80% train split (random or by time), thinning and scaling |
 | `ode` | The 13 ODE residuals |
-| `model` | Processes, likelihoods and the HMC sampler |
+| `model` | Processes, likelihoods and the HMC sampler; the deterministic PINN's losses and Adam training |
 | `predict` | Predictions (graphs built once, chunked over time points and streamed over blocks of samples), running state statistics and summaries |
 | `plotting` | Figures |
 | `pipeline`, `cli` | The full experiment and its command line |
@@ -509,18 +535,24 @@ Changes made in this project (code changes are marked `geo_stego_py change` in c
 | Date | File | Change |
 |---|---|---|
 | 2026-12-05 | `setup.py` | Removed: the copy is installed as part of `geo_stego_py` |
+| 2026-12-24 | `variables/variables.py`, `variables/fnn.py`, `variables/__init__.py` | `_Trainable` and `fnn.Trainable` re-enabled (uncommented), for the deterministic PINN |
+| 2026-12-24 | `likelihoods.py` | `MSE` re-enabled (uncommented), for the deterministic PINN |
+| 2026-12-24 | `inferences/inference.py`, `inferences/ensemble.py`, `inferences/__init__.py` | `Optimizer` re-enabled (uncommented) and `ensemble.py` copied from NeuralUQ with `SEns` commented out, so that `DEns` can train the deterministic PINN |
+| 2026-12-24 | `utils.py` | `batch_samples` re-enabled (uncommented); `DEns` uses it |
 | 2026-12-05 | `config.py` | `set_device` accepts `"gpu"`, which leaves `CUDA_VISIBLE_DEVICES` as it is. The device is read from the `NEURALUQ_DEVICE` environment variable, with `"cpu"` as the default. Before this change, the copy always ran on the CPU. |
 
 Simplifications the copy already had (the code is commented out, not deleted):
 
-- **Inference:** only HMC. Deep ensembles (`DEns`, `SEns`), variational inference (`VI`)
-  and the `LD`, `MALA` and `NUTS` samplers are disabled, as is the `Optimizer` class.
-- **Variables and surrogates:** only Bayesian FNNs (`variables.fnn.Samplable`) and FNN
-  surrogates. `Trainable`, `Variational`, `MCD`, `pfnn`, `const` and `pconst` variables
-  and the `Generator` and `DeepONet` surrogates are disabled.
-- **Other modules:** `calibrations` and `metrics` are not imported, the `MSE` and
-  `MSE_operator` losses are disabled, and so is the older `Process`/`DeterministicProcess`
-  implementation in `process.py`.
+- **Inference:** HMC, and `DEns` for the deterministic PINN (re-enabled on 2026-12-24).
+  Snapshot ensembles (`SEns`), variational inference (`VI`) and the `LD`, `MALA` and
+  `NUTS` samplers are disabled.
+- **Variables and surrogates:** only FNNs, Bayesian (`variables.fnn.Samplable`) or, since
+  2026-12-24, trainable (`variables.fnn.Trainable`), and FNN surrogates. `Variational`,
+  `MCD`, `pfnn`, `const` and `pconst` variables and the `Generator` and `DeepONet`
+  surrogates are disabled.
+- **Other modules:** `calibrations` and `metrics` are not imported, the `MSE_operator` loss
+  is disabled (`MSE` was re-enabled on 2026-12-24), and so is the older
+  `Process`/`DeterministicProcess` implementation in `process.py`.
 
 Record any further change to the copy in the first table, and mark it in the code.
 

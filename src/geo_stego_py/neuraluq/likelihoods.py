@@ -39,64 +39,65 @@ class Loss:
         return self._pde
 
 
-# class MSE(Loss):
-#     """Mean-squared loss function over all observations."""
+# geo_stego_py change: re-enabled (was commented out) for the deterministic PINN.
+class MSE(Loss):
+    """Mean-squared loss function over all observations."""
 
-#     def __init__(
-#         self,
-#         inputs,
-#         targets,
-#         processes,
-#         pde=None,
-#         in_dims=None,
-#         out_dims=None,
-#         multiplier=1.0,
-#     ):
-#         super().__init__()
-#         # set attributes
-#         self._inputs = tf.constant(inputs, tf.float32)
-#         self._targets = tf.constant(targets, tf.float32)
-#         if not isinstance(processes, list):
-#             processes = [processes]
-#         self._processes = processes
+    def __init__(
+        self,
+        inputs,
+        targets,
+        processes,
+        pde=None,
+        in_dims=None,
+        out_dims=None,
+        multiplier=1.0,
+    ):
+        super().__init__()
+        # set attributes
+        self._inputs = tf.constant(inputs, tf.float32)
+        self._targets = tf.constant(targets, tf.float32)
+        if not isinstance(processes, list):
+            processes = [processes]
+        self._processes = processes
 
-#         self._in_dims = in_dims if in_dims is not None else len(processes) * [None]
-#         self._out_dims = out_dims if out_dims is not None else len(processes) * [None]
+        self._in_dims = in_dims if in_dims is not None else len(processes) * [None]
+        self._out_dims = out_dims if out_dims is not None else len(processes) * [None]
 
-#         self._pde = pde
+        self._pde = pde
 
-#         self.multiplier = multiplier
+        self.multiplier = multiplier
 
-#     def get_batch(self, batch_size):
-#         # TODO: find more efficient shuffling methods
-#         idx = tf.random_shuffle(self.idx)[:batch_size]
-#         batch_inputs = tf.gather(self.inputs, idx, axis=0)
-#         batch_targets = tf.gather(self.targets, idx, axis=0)
-#         return batch_inputs, batch_targets
+    def get_batch(self, batch_size):
+        # TODO: find more efficient shuffling methods
+        idx = tf.random_shuffle(self.idx)[:batch_size]
+        batch_inputs = tf.gather(self.inputs, idx, axis=0)
+        batch_targets = tf.gather(self.targets, idx, axis=0)
+        return batch_inputs, batch_targets
 
-#     def loss(self, training=False):
-#         """Return regular mean-squared error."""
-#         # TODO: support mini-batch computation
-#         inputs = self.inputs
-#         targets = self.targets
-#         if self.pde is None:
-#             for p, in_dim, out_dim in zip(self.processes, self.in_dims, self.out_dims):
-#                 p_inp = inputs if in_dim is None else tf.gather(inputs, in_dim, axis=-1)
-#                 _, out = p.surrogate(inputs, p.trainable_variables)
-#                 p_out = out if out_dim is None else tf.gather(out, out_dim, axis=-1)
-#             out = p_out
-#         else:
-#             args = []
-#             p_inp = None
-#             # TODO: support in_dims and out_dims
-#             for p in self.processes:
-#                 if p_inp is None:
-#                     p_inp, p_out = p.surrogate(inputs, p.trainable_variables)
-#                 else:
-#                     _, p_out = p.surrogate(p_inp, p.trainable_variables)
-#                 args += [p_out]
-#             out = self.pde(p_inp, *args)
-#         return self.multiplier * tf.reduce_mean((out - targets) ** 2)
+    def loss(self, training=False):
+        """Return regular mean-squared error."""
+        # TODO: support mini-batch computation
+        inputs = self.inputs
+        targets = self.targets
+        if self.pde is None:
+            for p, in_dim, out_dim in zip(self.processes, self.in_dims, self.out_dims):
+                p_inp = inputs if in_dim is None else tf.gather(inputs, in_dim, axis=-1)
+                _, out = p.surrogate(inputs, p.trainable_variables)
+                p_out = out if out_dim is None else tf.gather(out, out_dim, axis=-1)
+            out = p_out
+        else:
+            args = []
+            p_inp = None
+            # TODO: support in_dims and out_dims
+            for p in self.processes:
+                if p_inp is None:
+                    p_inp, p_out = p.surrogate(inputs, p.trainable_variables)
+                else:
+                    _, p_out = p.surrogate(p_inp, p.trainable_variables)
+                args += [p_out]
+            out = self.pde(p_inp, *args)
+        return self.multiplier * tf.reduce_mean((out - targets) ** 2)
 
 
 class Normal(Loss):

@@ -3,7 +3,7 @@
 __all__ = [
     #"Inference",
     "HMC",
-    #"DEns",
+    "DEns",  # geo_stego_py change: re-enabled for the deterministic PINN
     #"SEns",
     #"VI",
     #"LD",
@@ -11,7 +11,8 @@ __all__ = [
     #"NUTS"
 ]
 
-#from .inference import Inference, Optimizer
+# geo_stego_py change: Optimizer and DEns re-enabled for the deterministic PINN.
+from .inference import Inference, Optimizer
 from .mcmc import HMC #, LD, MALA, NUTS
-#from .ensemble import DEns, SEns
+from .ensemble import DEns #, SEns
 #from .vi import VI

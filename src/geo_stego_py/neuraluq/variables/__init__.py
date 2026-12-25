@@ -2,7 +2,7 @@
 
 __all__ = [
     #"Variable",
-    #"_Trainable",
+    "_Trainable",  # geo_stego_py change: re-enabled for the deterministic PINN
     "_Samplable",
     #"_Variational",
     "fnn",
@@ -11,7 +11,8 @@ __all__ = [
     #"pconst",
 ]
 
-from .variables import _Samplable #Variable, _Trainable, _Samplable, _Variational
+# geo_stego_py change: _Trainable re-enabled for the deterministic PINN.
+from .variables import _Samplable, _Trainable #Variable, _Samplable, _Variational
 
 from . import fnn
 #from . import pfnn

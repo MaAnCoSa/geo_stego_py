@@ -1,40 +1,42 @@
 from ..config import tf, tfp
-from .variables import _Samplable #, _Trainable, _Variational
+# geo_stego_py change: _Trainable re-enabled for the deterministic PINN.
+from .variables import _Samplable, _Trainable #, _Variational
 
 
-# class Trainable(_Trainable):
-#     """Trainable type variable of a fully-connected neural network"""
+# geo_stego_py change: re-enabled (was commented out) for the deterministic PINN.
+class Trainable(_Trainable):
+    """Trainable type variable of a fully-connected neural network"""
 
-#     def __init__(
-#         self, layers, initializer=None, regularizer=None,
-#     ):
-#         super().__init__()
-#         self._num_tensors = 2 * (len(layers) - 1)
-#         # initializer for weights is glorot normal by defaults, or specified otherwise
-#         w_init = (
-#             tf.keras.initializers.glorot_normal()
-#             if initializer is None
-#             else initializer
-#         )
-#         b_init = tf.keras.initializers.zeros()
-#         self.regularizer = regularizer
-#         self.weights, self.biases = [], []
-#         for i in range(len(layers) - 1):
-#             self.weights += [
-#                 tf.Variable(w_init(shape=[layers[i], layers[i + 1]]), dtype=tf.float32)
-#             ]
-#             self.biases += [
-#                 tf.Variable(b_init(shape=[1, layers[i + 1]]), dtype=tf.float32,)
-#             ]
+    def __init__(
+        self, layers, initializer=None, regularizer=None,
+    ):
+        super().__init__()
+        self._num_tensors = 2 * (len(layers) - 1)
+        # initializer for weights is glorot normal by defaults, or specified otherwise
+        w_init = (
+            tf.keras.initializers.glorot_normal()
+            if initializer is None
+            else initializer
+        )
+        b_init = tf.keras.initializers.zeros()
+        self.regularizer = regularizer
+        self.weights, self.biases = [], []
+        for i in range(len(layers) - 1):
+            self.weights += [
+                tf.Variable(w_init(shape=[layers[i], layers[i + 1]]), dtype=tf.float32)
+            ]
+            self.biases += [
+                tf.Variable(b_init(shape=[1, layers[i + 1]]), dtype=tf.float32,)
+            ]
 
-#         self._trainable_variables = self.weights + self.biases
+        self._trainable_variables = self.weights + self.biases
 
-#     @property
-#     def losses(self):
-#         # Note: regularization is only performed on weights
-#         if self.regularizer is not None:
-#             return [self.regularizer(w) for w in self.weights]
-#         return []
+    @property
+    def losses(self):
+        # Note: regularization is only performed on weights
+        if self.regularizer is not None:
+            return [self.regularizer(w) for w in self.weights]
+        return []
 
 
 class Samplable(_Samplable):

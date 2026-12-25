@@ -61,24 +61,25 @@ def timer(func):
 #     return _fn
 
 
-# def batch_samples(samples):
-#     """
-#     Reshapes a batch of lists of unbatched elements, to a list of batched elements.
-#     This functionality is useful when we obtain multiple networks' weights/biases, which
-#     are stored in forms of sequential lists, and want to turn them into one list, whose
-#     elements are batched.
-#     """
-#     N = len(samples)  # total number of samples
-#     L = len(samples[0])  # number of variables in each sample
-#     batched_samples = [
-#         np.zeros(shape=[N] + list(v.shape), dtype=v.dtype) for v in samples[0]
-#     ]
-#     for j in range(L):
-#         # go over all variables
-#         for i in range(N):
-#             # iterate over all samples
-#             batched_samples[j][i, ...] = samples[i][j]
-#     return batched_samples
+# geo_stego_py change: re-enabled (was commented out) for the deterministic PINN.
+def batch_samples(samples):
+    """
+    Reshapes a batch of lists of unbatched elements, to a list of batched elements.
+    This functionality is useful when we obtain multiple networks' weights/biases, which
+    are stored in forms of sequential lists, and want to turn them into one list, whose
+    elements are batched.
+    """
+    N = len(samples)  # total number of samples
+    L = len(samples[0])  # number of variables in each sample
+    batched_samples = [
+        np.zeros(shape=[N] + list(v.shape), dtype=v.dtype) for v in samples[0]
+    ]
+    for j in range(L):
+        # go over all variables
+        for i in range(N):
+            # iterate over all samples
+            batched_samples[j][i, ...] = samples[i][j]
+    return batched_samples
 
 
 # def to_flat(var_list, batch_size=None):

@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+- `--method pinn` (`ExperimentConfig.method`): the deterministic PINN, a baseline without
+  uncertainty. The same networks are trained with Adam (`--num-iterations`,
+  `--learning-rate`) to the minimum of the negative log-posterior that HMC samples (the MAP
+  estimate), and the trained weights go through the usual post-processing as one sample.
+  This re-enables `Trainable`, `MSE`, `Optimizer`, `DEns` and `batch_samples` in the
+  vendored NeuraLUQ (see "Differences from NeuralUQ" in the README). The default stays
+  `hmc`, so default runs are unchanged.
 - `--weekly-states` (`ExperimentConfig.weekly_states`): the named states of weekly real data,
   such as `z` and `Y_m1_h` in `combined_cols.csv`, get a data likelihood on their observed
   weekly points (t = w + 0.5) in the training range only, instead of on every training

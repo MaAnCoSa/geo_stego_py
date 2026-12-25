@@ -1,4 +1,5 @@
-"""One full experiment: load the data, sample with HMC, predict, and write the outputs."""
+"""One full experiment: load the data, sample with HMC (or train the deterministic PINN),
+predict, and write the outputs."""
 
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from .config import (
 )
 from .data import load_data, make_training_set
 from .logs import logger, stage
-from .model import build_and_sample, residual_fn
+from .model import build_and_sample, build_and_train, residual_fn
 from .r_zero import r_zero_functions
 from .predict import (
     Predictor,
@@ -38,7 +39,8 @@ def run_experiment(
     """Runs the whole pipeline and writes every file in `config.output_files` to `out_dir`.
 
     Each step is logged with its duration and memory use (see `logs`). Returns a dict
-    with the acceptance rate, the functions summary and the MSE table.
+    with the acceptance rate (HMC) or the final loss (PINN), the functions summary and the
+    MSE table.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -69,10 +71,20 @@ def run_experiment(
                 + " ".join(f"{t:g}" for t in training.t_weekly[:, 0])
             )
 
-    with stage("building the model and HMC sampling"):
-        processes, samples, model, acceptance_rate = build_and_sample(
-            training, config, initial_values, constants
-        )
+    if config.method == "pinn":
+        # The trained weights are one "sample": the predictions below then give the PINN's
+        # curves, with zero std.
+        with stage("building the model and PINN training"):
+            processes, samples, model, final_loss = build_and_train(
+                training, config, initial_values, constants
+            )
+        acceptance_rate = None
+    else:
+        with stage("building the model and HMC sampling"):
+            processes, samples, model, acceptance_rate = build_and_sample(
+                training, config, initial_values, constants
+            )
+        final_loss = None
 
     # A Predictor returns a list with one array per entry in `processes`. The states and
     # the ODE residual are predicted a block of samples at a time, keeping only their running
@@ -186,6 +198,7 @@ def run_experiment(
 
     return {
         "acceptance_rate": acceptance_rate,
+        "final_loss": final_loss,
         "functions_summary": functions_table,
         "mse_by_sample": mse_table,
     }

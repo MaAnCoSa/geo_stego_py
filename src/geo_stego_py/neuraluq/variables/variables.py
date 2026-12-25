@@ -30,30 +30,31 @@ class Variable:
         raise AttributeError("can't set this attribute")
 
 
-# class _Trainable(Variable):
-#     """
-#     Base class for all trainable variables, e.g. `tf.Variable`, used for setting up and 
-#     conventional machine learning framework.
+# geo_stego_py change: re-enabled (was commented out) for the deterministic PINN.
+class _Trainable(Variable):
+    """
+    Base class for all trainable variables, e.g. `tf.Variable`, used for setting up and 
+    conventional machine learning framework.
 
-#     Typically, a `Trainable` variable has the following two components:
-#         1. trainable variables, as a list of trainable variables in certain order, e.g. 
-#             a list of weights + a list of biases for neural networks
-#         2. a function named `losses` to compute the regularization loss, as method.
-#     """
+    Typically, a `Trainable` variable has the following two components:
+        1. trainable variables, as a list of trainable variables in certain order, e.g. 
+            a list of weights + a list of biases for neural networks
+        2. a function named `losses` to compute the regularization loss, as method.
+    """
 
-#     def __init__(self):
-#         super().__init__()
+    def __init__(self):
+        super().__init__()
 
-#     def __add__(self, v):
-#         """Adds two Trainables by adding their trainable variables."""
-#         new = _Trainable()
-#         new._trainable_variables = self.trainable_variables + v.trainable_variables
-#         new._num_tensors = self.num_tensors + v.num_tensors
-#         return new
+    def __add__(self, v):
+        """Adds two Trainables by adding their trainable variables."""
+        new = _Trainable()
+        new._trainable_variables = self.trainable_variables + v.trainable_variables
+        new._num_tensors = self.num_tensors + v.num_tensors
+        return new
 
-#     @property
-#     def losses(self):
-#         return []
+    @property
+    def losses(self):
+        return []
 
 
 class _Samplable(Variable):

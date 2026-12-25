@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .config import (
     INFERABLE_CONSTANTS,
+    METHODS,
     STATE_NAMES,
     TRAIN_SAMPLINGS,
     ExperimentConfig,
@@ -21,7 +22,8 @@ def parse_args(argv=None):
     defaults = ExperimentConfig()
     parser = argparse.ArgumentParser(
         prog="geo-stego-py",
-        description="Infer beta_H(t) and beta_M(t) of the dengue ODE with a B-PINN (HMC).",
+        description="Infer beta_H(t) and beta_M(t) of the dengue ODE with a B-PINN (HMC) or a "
+                    "deterministic PINN.",
     )
     parser.add_argument("--data", type=Path, default=Path("data/synthetic_cols.csv"),
                         help="the synthetic ODE solution (default: %(default)s)")
@@ -42,10 +44,19 @@ def parse_args(argv=None):
                         help="random: training points from a random 80%% of the rows over the "
                              "whole time range; first: from the first 80%% of the time range "
                              "(default: %(default)s)")
+    parser.add_argument("--method", choices=METHODS, default=defaults.method,
+                        help="hmc: the B-PINN, sampled with HMC; pinn: the deterministic PINN, "
+                             "trained with Adam to the same posterior's minimum "
+                             "(default: %(default)s)")
+    parser.add_argument("--num-iterations", type=int, default=defaults.num_iterations,
+                        help="Adam iterations of the deterministic PINN (default: %(default)s)")
+    parser.add_argument("--learning-rate", type=float, default=defaults.learning_rate,
+                        help="Adam learning rate of the deterministic PINN (default: %(default)s)")
     parser.add_argument("--num-samples", type=int, default=defaults.num_samples)
     parser.add_argument("--num-burnin", type=int, default=defaults.num_burnin)
     parser.add_argument("--seed", type=int, default=defaults.seed,
-                        help="random seed of the HMC chain (default: %(default)s)")
+                        help="random seed of the HMC chain, or of the PINN's starting weights, "
+                             "and of the random split (default: %(default)s)")
     parser.add_argument("--state-noise", nargs="+", type=state_noise_pair, default=[],
                         metavar="STATE=NOISE",
                         help="data likelihood noise for single states, replacing the default "
@@ -77,6 +88,9 @@ def build_config(args):
         ExperimentConfig(),
         n_train_points=args.n_train_points,
         train_sampling=args.train_sampling,
+        method=args.method,
+        num_iterations=args.num_iterations,
+        learning_rate=args.learning_rate,
         num_samples=args.num_samples,
         num_burnin=args.num_burnin,
         seed=args.seed,

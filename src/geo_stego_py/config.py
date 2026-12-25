@@ -84,6 +84,9 @@ def output_files(function_names):
 
 
 TRAIN_SAMPLINGS = ("random", "first")
+# "hmc": the B-PINN, sampled with HMC. "pinn": the deterministic PINN, trained with Adam to
+# the minimum of the same negative log-posterior (the MAP estimate).
+METHODS = ("hmc", "pinn")
 
 
 @dataclass(frozen=True)
@@ -139,6 +142,13 @@ class ExperimentConfig:
     # free to follow its data; (("f12", 2e-4),) makes it follow p·(I_1 + I_2 + Y_m1_c).
     equation_sigma: tuple = ()
 
+    method: str = "hmc"
+
+    # Deterministic PINN (method="pinn"): Adam iterations and learning rate, as in the
+    # Trainable setup of inverse_sird.py.
+    num_iterations: int = 20000
+    learning_rate: float = 1e-3
+
     # HMC. Change these to make the acceptance rate close to 0.6.
     num_samples: int = 200
     num_burnin: int = 300
@@ -164,6 +174,8 @@ class ExperimentConfig:
             raise ValueError(
                 f"train_sampling must be one of {TRAIN_SAMPLINGS}, got {self.train_sampling!r}"
             )
+        if self.method not in METHODS:
+            raise ValueError(f"method must be one of {METHODS}, got {self.method!r}")
         unknown_states = [name for name, _ in self.state_noise if name not in STATE_NAMES]
         if unknown_states:
             raise ValueError(f"state_noise names must be states, got {unknown_states}")

@@ -216,3 +216,57 @@ def test_weekly_states_get_their_own_likelihood_on_weekly_points(fresh_graph, da
     assert weekly.targets.shape == (len(training.t_weekly), 2)
     with pytest.raises(ValueError):
         _data_likelihoods(make_training_set(dataset, 100, 1e5), config)
+
+
+def test_method_must_be_hmc_or_pinn():
+    assert ExperimentConfig().method == "hmc"
+    with pytest.raises(ValueError):
+        ExperimentConfig(method="adam")
+
+
+def test_pinn_losses_are_the_negative_log_likelihoods(fresh_graph, dataset):
+    """Each weighted MSE of the deterministic PINN equals sum((error / sigma)^2) / 2, the
+    negative log-density of the matching Normal likelihood of the HMC model (up to a
+    constant), so its minimum is the MAP estimate of the same posterior."""
+    from geo_stego_py.data import make_training_set
+    from geo_stego_py.model import build_model, residual_fn
+
+    config = ExperimentConfig(
+        method="pinn", n_train_points=100, inferred_constants=("theta",),
+        weekly_states=("z", "Y_m1_h"), state_noise=(("z", 0.3), ("Y_m1_h", 0.3)),
+        equation_sigma=(("f12", 2e-5),),
+    )
+    training = make_training_set(dataset, 100, 1e5, weekly_states=config.weekly_states)
+    model, processes = build_model(training, config)
+    assert all(p.trainable_variables is not None and p.prior is None for p in processes)
+    dense_loss, weekly_loss, ode_loss = model.sess.run([l.loss() for l in model.likelihoods])
+
+    sigma_u = config.data_sigmas(np.maximum(np.std(training.u_train, axis=0), 1e-6))
+    dense = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10]
+    t = tf.constant(training.t_train, tf.float32)
+    t_in, u = processes[0].surrogate(t, processes[0].trainable_variables)
+    functions = [p.surrogate(t_in, p.trainable_variables)[1] for p in processes[1:]]
+    residual = residual_fn(training.N, config.scale, config=config)(t_in, u, *functions)
+    u_weekly = processes[0].surrogate(
+        tf.constant(training.t_weekly, tf.float32), processes[0].trainable_variables
+    )[1]
+    u, u_weekly, residual = model.sess.run([u, u_weekly, residual])
+
+    expected_dense = np.sum(((u[:, dense] - training.u_train[:, dense]) / sigma_u[dense]) ** 2) / 2
+    expected_weekly = np.sum(((u_weekly[:, [11, 9]] - training.u_weekly) / sigma_u[[11, 9]]) ** 2) / 2
+    expected_ode = np.sum((residual / config.pde_sigmas()) ** 2) / 2
+    assert dense_loss == pytest.approx(expected_dense, rel=1e-4)
+    assert weekly_loss == pytest.approx(expected_weekly, rel=1e-4)
+    assert ode_loss == pytest.approx(expected_ode, rel=1e-4)
+
+
+def test_pinn_penalty_is_the_prior_on_the_weights(fresh_graph):
+    config = ExperimentConfig(method="pinn")
+    u_train = np.random.default_rng(0).uniform(0, 1, size=(50, 12))
+    processes, _ = build_processes(u_train, config, INITIAL_VALUES)
+    with tf.Session() as sess:
+        sess.run(tf.global_variables_initializer())
+        for p, sigma in zip(processes, [config.prior_sigma_u] + [config.prior_sigma_functions] * 2):
+            penalty, weights = sess.run([tf.reduce_sum(p.posterior.losses), p.posterior.weights])
+            expected = sum(np.sum(w ** 2) for w in weights) / (2 * sigma ** 2)
+            assert penalty == pytest.approx(expected, rel=1e-5)
