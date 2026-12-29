@@ -557,7 +557,18 @@ scripts/submit_chains.sh
 
 which also queues `geo-stego-chains` to run once all three have succeeded, writing the
 diagnostics over the chains to `results/chains_<array job id>/`. If the cluster runs the
-three tasks at once, they take about as long as one run (54 min for 4,000 samples).
+three tasks at once, they take about as long as one run (54 to 62 min for 4,000 samples,
+job 2303466). Arguments of `submit_chains.sh` go to `geo-stego-py` (they replace an option
+the script already sets), and `OUT_PREFIX` replaces `chains` in the folder name:
+
+```bash
+OUT_PREFIX=weekly_burnin10000 scripts/submit_chains.sh --weekly-states z Y_m1_h --num-burnin 10000
+```
+
+The scripts use the account, the partition and the Python module (`python/3.12.3`) of the
+cluster they were written for; change them for yours. Submit the R-hat job while the chains
+are still queued or running: once they have ended Slurm soon forgets them, refuses the
+dependency (`Job dependency problem`), and `geo-stego-chains` has to be run by hand.
 
 **Long runs.** On the cluster, an HMC step of the best setup above (10,000 training points,
 50 leapfrog steps, five inferred functions) took about 1.2 s on one CPU, so the sampling

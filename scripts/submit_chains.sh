@@ -1,10 +1,17 @@
 #!/bin/bash
 # Submits the three chains (scripts/chains.sbatch) and, once all of them have succeeded,
 # geo-stego-chains, which writes diagnostics.csv, traces.png and chains.csv to
-# results/chains_<array job id>/. Run it from the repository root.
+# results/<OUT_PREFIX>_<array job id>/. Run it from the repository root. Its arguments go to
+# geo-stego-py, e.g.
+#   OUT_PREFIX=weekly_burnin10000 scripts/submit_chains.sh --weekly-states z Y_m1_h --num-burnin 10000
+# The R-hat job has to be submitted while the chains are queued or running: once they have
+# ended, Slurm soon forgets them and refuses the dependency ("Job dependency problem"). Then
+# run geo-stego-chains by hand.
 set -euo pipefail
-array_id=$(sbatch --parsable scripts/chains.sbatch)
-sbatch --dependency="afterok:${array_id}" --job-name=geo-stego-rhat --time=00:15:00 \
-    --cpus-per-task=1 --mem=4G --output="slurm-${array_id}_rhat.out" \
-    --wrap "source .venv/bin/activate && geo-stego-chains results/chains_${array_id}/seed_*"
-echo "chains: job ${array_id}; outputs in results/chains_${array_id}/"
+prefix=${OUT_PREFIX:-chains}
+array_id=$(OUT_PREFIX="$prefix" sbatch --parsable scripts/chains.sbatch "$@")
+sbatch --dependency="afterok:${array_id}" --job-name=geo-stego-rhat --account=p046 \
+    --partition=cpu --nodes=1 --ntasks=1 --time=00:15:00 --cpus-per-task=1 --mem=4G \
+    --output="slurm-${array_id}_rhat.out" \
+    --wrap "bash -lc 'module load python/3.12.3 && geo-stego-chains results/${prefix}_${array_id}/seed_*'"
+echo "chains: job ${array_id}; outputs in results/${prefix}_${array_id}/"
