@@ -269,7 +269,7 @@ def build_and_train(training, config, initial_values=INITIAL_VALUES, constants=O
 def build_and_sample(training, config, initial_values=INITIAL_VALUES, constants=ODE_CONSTANTS):
     """Builds the model and draws posterior samples with HMC.
 
-    Returns the processes, the samples, the model and the acceptance rate.
+    Returns the processes, the samples, the model and whether each sample was accepted.
     """
     model, processes = build_model(training, config, initial_values, constants)
     logger.info("Model built; compiling HMC")
@@ -279,8 +279,8 @@ def build_and_sample(training, config, initial_values=INITIAL_VALUES, constants=
         f"HMC sampling: {steps} steps ({config.num_burnin} burn-in) x {config.leapfrog_step} "
         f"leapfrog steps on {len(training.t_train)} points. No progress is shown until it ends."
     )
-    samples, results = model.run()
-    acceptance_rate = float(np.mean(results))
+    samples, accepted = model.run()
+    acceptance_rate = float(np.mean(accepted))
     print("Acceptance rate: ", acceptance_rate)
     logger.info(f"HMC finished; acceptance rate {acceptance_rate:.3f}")
-    return processes, samples, model, acceptance_rate
+    return processes, samples, model, np.asarray(accepted)

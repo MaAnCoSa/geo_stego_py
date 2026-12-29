@@ -24,6 +24,7 @@ sphinx-rtd-theme = ">=2.0"
 
 [tool.poetry.scripts]
 geo-stego-py = "geo_stego_py.cli:main"
+geo-stego-chains = "geo_stego_py.chains:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -56,7 +56,11 @@ def parse_args(argv=None):
     parser.add_argument("--num-burnin", type=int, default=defaults.num_burnin)
     parser.add_argument("--seed", type=int, default=defaults.seed,
                         help="random seed of the HMC chain, or of the PINN's starting weights, "
-                             "and of the random split (default: %(default)s)")
+                             "and of the random split unless --split-seed is given "
+                             "(default: %(default)s)")
+    parser.add_argument("--split-seed", type=int, default=defaults.split_seed,
+                        help="random seed of the random split only, so that chains with "
+                             "different --seed sample the same posterior (default: --seed)")
     parser.add_argument("--state-noise", nargs="+", type=state_noise_pair, default=[],
                         metavar="STATE=NOISE",
                         help="data likelihood noise for single states, replacing the default "
@@ -94,6 +98,7 @@ def build_config(args):
         num_samples=args.num_samples,
         num_burnin=args.num_burnin,
         seed=args.seed,
+        split_seed=args.split_seed,
         state_noise=tuple(args.state_noise),
         weekly_states=tuple(args.weekly_states),
         equation_sigma=tuple(args.pde_sigma),
@@ -136,7 +141,7 @@ def main(argv=None):
     parser, args = parse_args(argv)
     out_dir = args.out_dir or Path("results") / datetime.now().strftime("run_%Y-%m-%d_%H%M")
     config = build_config(args)
-    existing = [name for name in output_files(config.function_names()) if (out_dir / name).exists()]
+    existing = [name for name in output_files(config.function_names(), config.method) if (out_dir / name).exists()]
     if existing and not args.overwrite:
         parser.error(f"{out_dir} already has results ({', '.join(existing)}); "
                      "back them up or pass --overwrite")

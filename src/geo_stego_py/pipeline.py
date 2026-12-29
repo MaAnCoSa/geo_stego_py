@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import plotting
+from . import diagnostics, plotting
 from .config import (
     INITIAL_VALUES,
     ODE_CONSTANTS,
@@ -39,8 +39,8 @@ def run_experiment(
     """Runs the whole pipeline and writes every file in `config.output_files` to `out_dir`.
 
     Each step is logged with its duration and memory use (see `logs`). Returns a dict
-    with the acceptance rate (HMC) or the final loss (PINN), the functions summary and the
-    MSE table.
+    with the acceptance rate (HMC) or the final loss (PINN), the functions summary, the
+    MSE table and (HMC) the convergence diagnostics of this single chain.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -53,7 +53,8 @@ def run_experiment(
     with stage("loading data"):
         dataset = load_data(data_path)
         training = make_training_set(
-            dataset, config.n_train_points, scale, config.train_sampling, config.seed,
+            dataset, config.n_train_points, scale, config.train_sampling,
+            config.training_split_seed(),
             config.weekly_states,
         )
         in_train = training.in_train
@@ -78,12 +79,13 @@ def run_experiment(
             processes, samples, model, final_loss = build_and_train(
                 training, config, initial_values, constants
             )
-        acceptance_rate = None
+        accepted = acceptance_rate = None
     else:
         with stage("building the model and HMC sampling"):
-            processes, samples, model, acceptance_rate = build_and_sample(
+            processes, samples, model, accepted = build_and_sample(
                 training, config, initial_values, constants
             )
+        acceptance_rate = float(np.mean(accepted))
         final_loss = None
 
     # A Predictor returns a list with one array per entry in `processes`. The states and
@@ -173,6 +175,22 @@ def run_experiment(
             reference_values["R_0"], t_train_end,
         )
         logger.info(f"Average of the mean R_0(t): {r_zero_average:.3f}")
+        for name in ("R_0c", "R_0h"):
+            plotting.plot_function(
+                out_dir / f"{name}.png", name, t_functions, function_mu[name], function_std[name],
+                reference_values[name], initial_values[name], t_train_end,
+            )
+        # R_0² = R_0c² + R_0h²: the hemorrhagic share of R_0², per sample, then averaged.
+        share_h = np.mean(function_preds["R_0h"] ** 2 / function_preds["R_0"] ** 2, axis=0)
+        plotting.plot_r_zero_contributions(
+            out_dir / "R_0_contributions.png", t_functions, function_mu, function_std, share_h,
+            t_train_end,
+        )
+        logger.info(
+            f"Average of the mean R_0c(t): {np.mean(function_mu['R_0c']):.3f}, "
+            f"R_0h(t): {np.mean(function_mu['R_0h']):.3f}; share of R_0^2: classic "
+            f"{np.mean(1 - share_h):.3f}, hemorrhagic {np.mean(share_h):.3f}"
+        )
         plotting.plot_comparison_grid(
             out_dir / "comparison_grid.png", t_test, test_by_name, mu_by_name, std_by_name
         )
@@ -196,11 +214,23 @@ def run_experiment(
             f"ODE residual {mse_table['mse_pde'].mean():.3g}"
         )
 
+    diagnostics_table = None
+    if accepted is not None:
+        with stage("convergence diagnostics"):
+            chain = diagnostics.chain_scalars(function_preds, mse_table, accepted, constants)
+            chain.to_csv(out_dir / "chain_samples.csv", index=False)
+            diagnostics_table = diagnostics.summarize([chain])
+            diagnostics_table.to_csv(out_dir / "diagnostics.csv", index=False)
+            plotting.plot_traces(out_dir / "traces.png", [chain], diagnostics_table)
+            print(diagnostics_table.to_string(index=False))
+            diagnostics.log_r_hat(diagnostics_table, "this chain split in halves")
+
     return {
         "acceptance_rate": acceptance_rate,
         "final_loss": final_loss,
         "functions_summary": functions_table,
         "mse_by_sample": mse_table,
+        "diagnostics": diagnostics_table,
     }
 
 

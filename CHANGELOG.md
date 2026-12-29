@@ -4,6 +4,20 @@
 
 ## Unreleased
 
+- Convergence diagnostics (module `diagnostics`): every HMC run writes `chain_samples.csv`
+  (whether each sample was accepted, and scalar summaries of each sample: the average over
+  time of each function and of R_0c, R_0h and R_0, of theta / (alpha_h + mu_H), and the
+  MSEs), `diagnostics.csv` (rank-normalized and classic split-R-hat, bulk ESS, ESS and MCSE
+  of the mean) and `traces.png`. `geo-stego-chains DIR...` (module `chains`) computes them
+  over several chains. `scripts/chains.sbatch` and `scripts/submit_chains.sh` run three
+  chains as a Slurm job array and combine them. `build_and_sample` now returns whether each
+  sample was accepted instead of the acceptance rate.
+- `--split-seed` (`ExperimentConfig.split_seed`): the seed of the random split alone, so
+  chains with different `--seed` share the training points. By default it is `--seed`, so
+  default runs are unchanged.
+- `R_0c.png`, `R_0h.png` and `R_0_contributions.png`: the two parts of R_0 over time, and
+  the share of R_0² = R_0c² + R_0h² due to each; `run.log` gives their averages.
+
 - `--method pinn` (`ExperimentConfig.method`): the deterministic PINN, a baseline without
   uncertainty. The same networks are trained with Adam (`--num-iterations`,
   `--learning-rate`) to the minimum of the negative log-posterior that HMC samples (the MAP

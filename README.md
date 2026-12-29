@@ -101,7 +101,8 @@ $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir 
 | `--learning-rate` | 0.001 | Adam learning rate of the deterministic PINN |
 | `--num-samples` | 200 | HMC samples kept |
 | `--num-burnin` | 300 | HMC burn-in steps, which are discarded |
-| `--seed` | 666 | Random seed of the HMC chain (or of the PINN's starting weights) and of the random training split |
+| `--seed` | 666 | Random seed of the HMC chain (or of the PINN's starting weights), and of the random training split unless `--split-seed` is given |
+| `--split-seed` | `--seed` | Random seed of the random training split only, so that chains with different `--seed` sample the same posterior; see [Convergence diagnostics](#convergence-diagnostics) |
 | `--state-noise` | none | Data likelihood noise for single states, as `STATE=NOISE` pairs, replacing `noise` (0.1) for them; see [Real case data](#real-case-data) |
 | `--pde-sigma` | none | ODE likelihood sigma for single equations, as `EQUATION=SIGMA` pairs (`f1` to `f13`), replacing `pde_sigma` (0.02, or 0.0005 for f10); e.g. `f12=2e-4` |
 
@@ -215,8 +216,54 @@ and time, and the others use their fixed value. R_0 depends on b only through β
 identifiable even though b is not. At the reference values of `synthetic_cols.csv`,
 R_0 = 1.616 (R_0c = 1.613, R_0h = 0.099).
 
+`R_0c.png` and `R_0h.png` show each part over time, and `R_0_contributions.png` shows the
+three together with the share of R_0² due to each part (R_0c²/R_0² and R_0h²/R_0², which add
+up to 1; computed per sample, then averaged). `run.log` gives the average of each part and
+of each share. In job 2281742 R_0c averaged 1.589 and R_0h 0.100, so the classic part made
+up 99.6% of R_0².
+
 The `compute_basic_reproduction_numbers` of the Two-Strains-Dengue-HMS-Model solver still
 uses an older form: N_H = N_S there, and α_c + α_h in place of α_h + μ_H in R_0h.
+
+### Convergence diagnostics
+
+Every HMC run writes `chain_samples.csv`, `diagnostics.csv` and `traces.png` (module
+`diagnostics`). The network weights themselves are not interpretable, so the diagnostics
+use one scalar summary per sample: the average over time of each inferred function and of
+R_0c, R_0h and R_0 (`<name>_avg`), the average of theta / (alpha_h + mu_H) when both are
+inferred (`theta_ratio_avg`), and the three MSEs. For each one, `diagnostics.csv` gives:
+
+| Column | Meaning |
+|---|---|
+| `mean`, `sd` | Posterior mean and sd over all samples (of all chains) |
+| `r_hat` | Rank-normalized split-R-hat, the larger of its bulk and tail versions (Vehtari et al. 2021); below 1.01 is their threshold |
+| `r_hat_classic` | Split-R-hat (Gelman & Shirley, Handbook of MCMC, ch. 6); below 1.1 is theirs |
+| `ess_bulk`, `ess_mean` | Effective sample size of the rank-normalized and of the raw draws (Geyer's initial monotone sequence, as in Stan) |
+| `mcse_mean`, `mcse_over_sd` | Monte Carlo standard error of the mean, sd / sqrt(`ess_mean`), and its ratio to the sd |
+| `mean_chain_1`, ... | The mean of each chain |
+
+Each chain is split in halves, so a single run's R-hat compares the first and second half
+of its chain: it detects a chain that is still drifting, but not one stuck in one mode.
+`traces.png` shows the trace of each quantity, with its R-hat and ESS, and the moving
+acceptance rate. `run.log` lists the quantities at or above either threshold.
+
+For R-hat over several chains, run the chains with the same settings and the same
+`--split-seed` but different `--seed`, then combine them:
+
+```bash
+geo-stego-chains results/chains/seed_1234 results/chains/seed_2027 results/chains/seed_31415
+```
+
+It writes `diagnostics.csv`, `traces.png` (one line per chain), `chains.csv` (each chain's
+folder, samples and acceptance rate) and `chains.log` to the folder that holds the chains'
+folders (or `--out-dir`). The chains must have the same number of samples. Every chain
+starts from the same point (NeuraLUQ starts HMC with every weight at zero), not from
+overdispersed starting points, so their R-hat can understate the problem.
+
+Computed after the fact from its `predictions.npz`, job 2281742 (one chain of 4,000
+samples) has an R-hat above 1.1 for every quantity except beta_H's classic R-hat (1.004;
+its rank-normalized R-hat is 1.157), and a bulk ESS between 2 and 12: the chain is far
+from converged, theta_ratio_avg included (R-hat 1.169).
 
 ## Real case data
 
@@ -266,7 +313,8 @@ theta / (alpha_h + mu_H) is identifiable, not theta and alpha_h separately. With
 split (`--train-sampling first`), every state levelled off after the end of training at
 t = 47.8, and Y_m1_h showed a tail there. The first random-split run, with the default
 burn-in of 300 and seed 666, had not converged and sent beta_H to about 0, so check
-`mse_by_sample.png` before trusting a run.
+`diagnostics.csv` and `traces.png` (see [Convergence diagnostics](#convergence-diagnostics))
+before trusting a run.
 
 The real `z` and `Y_m1_h` are only observed once a week; the rows between the week middles
 are a linear interpolation. By default every training point is a data point for every
@@ -423,8 +471,12 @@ Each run writes these files to its output folder:
 | `comparison_grid.png` | All 12 states, data against prediction |
 | `z.png` | z, the reported classic fever cases (z = p · (I_1 + I_2 + Y_m1_c)) |
 | `R_0.png` | The basic reproduction number R_0(t), mean ± 2 std over the HMC samples, with its value at the reference parameters and a labelled line at the average of the mean over all times (also in `run.log`). `predictions.npz` also holds R_0, R_0c and R_0h per sample (`*_pred`), mean and std. See [Basic reproduction number](#basic-reproduction-number) |
+| `R_0c.png`, `R_0h.png` | The classic and hemorrhagic parts of R_0, mean ± 2 std, with their reference values |
+| `R_0_contributions.png` | R_0, R_0c and R_0h together, and the share of R_0² due to each part |
 | `y_m1_h.png` | Y_m1_h, the hemorrhagic fever cases |
 | `mse_by_sample.csv`, `.png` | Data MSE (training and held-out) and ODE residual MSE for each HMC sample |
+| `chain_samples.csv` | HMC only: one row per sample with whether it was accepted and the scalar summaries of [Convergence diagnostics](#convergence-diagnostics) |
+| `diagnostics.csv`, `traces.png` | HMC only: R-hat, ESS and MCSE of this chain, and the traces |
 | `predictions.npz` | Every prediction, so you can redraw plots without sampling again |
 | `run.log` | The progress log (command-line runs only; see below) |
 
@@ -495,6 +547,18 @@ geo-stego-py --out-dir "results/run_$SLURM_JOB_ID"
 After a job ends, `sacct -j <job id> --format=JobID,State,Elapsed,ReqMem,MaxRSS` shows
 how much memory it requested and how much it used.
 
+**Several chains.** `scripts/chains.sbatch` runs three chains of the best setup (job 2281742, in [Real case data](#real-case-data)) as a
+job array (seeds 1234, 2027 and 31415, all with `--split-seed 1234`), each in
+`results/chains_<array job id>/seed_<seed>/`. Submit it from the repository root with
+
+```bash
+scripts/submit_chains.sh
+```
+
+which also queues `geo-stego-chains` to run once all three have succeeded, writing the
+diagnostics over the chains to `results/chains_<array job id>/`. If the cluster runs the
+three tasks at once, they take about as long as one run (54 min for 4,000 samples).
+
 **Long runs.** On the cluster, an HMC step of the best setup above (10,000 training points,
 50 leapfrog steps, five inferred functions) took about 1.2 s on one CPU, so the sampling
 time is about `1.2 s × (num_burnin + num_samples)`. HMC shows no progress while it runs and
@@ -517,11 +581,13 @@ samples took 54 min in all and 10,000 samples 1 h 57 min, with a peak of about 9
 | `ode` | The 13 ODE residuals |
 | `model` | Processes, likelihoods and the HMC sampler; the deterministic PINN's losses and Adam training |
 | `predict` | Predictions (graphs built once, chunked over time points and streamed over blocks of samples), running state statistics and summaries |
+| `diagnostics` | R-hat, ESS and MCSE of the scalar summaries of the samples |
 | `plotting` | Figures |
 | `pipeline`, `cli` | The full experiment and its command line |
+| `chains` | `geo-stego-chains`: the diagnostics over several chains |
 | `neuraluq` | The vendored NeuraLUQ (see [Differences from NeuralUQ](#differences-from-neuraluq)) |
 
-`results/` holds the outputs of every run, including the earlier experiments. It isn't
+`scripts/` holds the Slurm scripts for several chains. `results/` holds the outputs of every run, including the earlier experiments. It isn't
 tracked by git.
 
 ## Differences from NeuralUQ

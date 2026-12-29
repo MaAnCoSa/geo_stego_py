@@ -33,6 +33,15 @@ def test_smoke_run_writes_every_output(data_path, tmp_path, fresh_graph, caplog)
         assert predictions[f"{name}_pred"].shape == predictions["beta_H_pred"].shape
     summary = pd.read_csv(tmp_path / "functions_summary.csv")
     assert list(summary["function"].unique()) == ["beta_H", "beta_M", "R_0c", "R_0h", "R_0"]
+    # The diagnostics of this single chain: one row per scalar summary of the samples.
+    chain = pd.read_csv(tmp_path / "chain_samples.csv")
+    assert len(chain) == 10 and chain["accepted"].mean() == pytest.approx(result["acceptance_rate"])
+    diagnostics = pd.read_csv(tmp_path / "diagnostics.csv")
+    assert list(diagnostics["quantity"]) == [
+        "beta_H_avg", "beta_M_avg", "R_0c_avg", "R_0h_avg", "R_0_avg",
+        "mse_train", "mse_heldout", "mse_pde",
+    ]
+    assert "r_hat" in diagnostics and "mean_chain_2" not in diagnostics
     starts = [r.getMessage() for r in caplog.records if r.getMessage().startswith("START")]
     assert starts == [
         "START loading data",
@@ -42,6 +51,7 @@ def test_smoke_run_writes_every_output(data_path, tmp_path, fresh_graph, caplog)
         "START statistics and predictions.npz",
         "START plots",
         "START MSE by sample",
+        "START convergence diagnostics",
     ]
 
 
@@ -50,9 +60,10 @@ def test_pinn_smoke_run_writes_every_output(data_path, tmp_path, fresh_graph, ca
     caplog.set_level("INFO", logger="geo_stego_py")
     config = ExperimentConfig(method="pinn", n_train_points=2000, num_iterations=20)
     result = run_experiment(data_path, tmp_path, config)
-    for name in output_files(config.function_names()):
+    for name in output_files(config.function_names(), "pinn"):
         assert (tmp_path / name).is_file(), name
-    assert result["acceptance_rate"] is None
+    assert not (tmp_path / "diagnostics.csv").exists()
+    assert result["acceptance_rate"] is None and result["diagnostics"] is None
     assert np.isfinite(result["final_loss"])
     # The trained weights are one "sample", with zero std.
     assert len(pd.read_csv(tmp_path / "mse_by_sample.csv")) == 1
@@ -113,6 +124,9 @@ def test_output_files_include_one_figure_per_function():
     files = output_files(("beta_H", "beta_M", "theta"))
     assert "theta.png" in files and "functions_summary.csv" in files
     assert "R_0.png" in files
+    assert {"R_0c.png", "R_0h.png", "R_0_contributions.png"} <= set(files)
+    assert {"chain_samples.csv", "diagnostics.csv", "traces.png"} <= set(files)
+    assert "diagnostics.csv" not in output_files(("beta_H", "beta_M"), "pinn")
     assert "z.png" in files and "y_m1_h.png" in files
     assert "infected_sum.png" not in files and "M_s_test.png" not in files
 
@@ -178,6 +192,15 @@ def test_cli_seed_flag():
     _, args = parse_args([])
     assert build_config(args).seed == ExperimentConfig().seed
 
+
+
+def test_cli_split_seed_flag():
+    from geo_stego_py.cli import build_config, parse_args
+
+    config = build_config(parse_args(["--seed", "2027", "--split-seed", "1234"])[1])
+    assert (config.seed, config.training_split_seed()) == (2027, 1234)
+    # without it the split follows --seed, as before
+    assert build_config(parse_args(["--seed", "2027"])[1]).training_split_seed() == 2027
 
 
 def test_cli_state_noise_flag():

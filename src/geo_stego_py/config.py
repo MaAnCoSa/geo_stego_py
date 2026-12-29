@@ -68,18 +68,25 @@ REFERENCE_VALUES = {
 }
 
 
-def output_files(function_names):
-    """Every file a run writes, given the names of its inferred functions."""
+def output_files(function_names, method="hmc"):
+    """Every file a run writes, given the names of its inferred functions and its method.
+
+    Only HMC writes the convergence diagnostics: the PINN has a single "sample".
+    """
     return (
         "predictions.npz",
         "functions_summary.csv",
         *(f"{name}.png" for name in function_names),
         "R_0.png",
+        "R_0c.png",
+        "R_0h.png",
+        "R_0_contributions.png",
         "comparison_grid.png",
         "z.png",
         "y_m1_h.png",
         "mse_by_sample.csv",
         "mse_by_sample.png",
+        *(("chain_samples.csv", "diagnostics.csv", "traces.png") if method == "hmc" else ()),
     )
 
 
@@ -103,7 +110,7 @@ class ExperimentConfig:
     # acceptance), so the chain never leaves its initial draw.
     n_train_points: int = 10000
     # "random": the training points are drawn from a random 80% of the rows, over the whole
-    # time range (seeded by `seed`). "first": the first 80% of the rows, the split of runs
+    # time range (seeded by `split_seed`). "first": the first 80% of the rows, the split of runs
     # before 2026-12-20, which left the states unconstrained after t = 47.8.
     train_sampling: str = "random"
 
@@ -155,6 +162,10 @@ class ExperimentConfig:
     init_time_step: float = 0.0001
     leapfrog_step: int = 50
     seed: int = 666
+    # Seed of the random split; None uses `seed`, as runs before 2026-12-29 did. Chains
+    # compared with R-hat must sample the same posterior, so they share the split seed
+    # and differ only in `seed`.
+    split_seed: int | None = None
 
     # ODE constants to infer as functions of time, like the betas (any of
     # INFERABLE_CONSTANTS). The others stay fixed at their ODE_CONSTANTS value.
@@ -195,6 +206,10 @@ class ExperimentConfig:
                 f"inferred_constants must be distinct names from {INFERABLE_CONSTANTS}, "
                 f"got {names}"
             )
+
+    def training_split_seed(self):
+        """The seed of the random split: `split_seed`, or `seed` when it is None."""
+        return self.seed if self.split_seed is None else self.split_seed
 
     def function_names(self):
         """All inferred functions, in the order of their networks: the betas first."""
