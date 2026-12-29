@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+- Inferred constants (`--infer theta alpha_c alpha_h`) are now scalars, the same at every
+  time: one unconstrained number each, with a N(0, `prior_sigma_constants`²) prior (default
+  1.0) and the same output transforms and starting values as before (`model.Constant`,
+  `ScalarSamplable`, `ScalarTrainable`; the vendored NeuraLUQ is unchanged). Before, each
+  was a [1, 20, 1] network of time. `--constant-networks` (`ExperimentConfig.constant_networks`)
+  restores the networks, to reproduce earlier runs.
 - Convergence diagnostics (module `diagnostics`): every HMC run writes `chain_samples.csv`
   (whether each sample was accepted, and scalar summaries of each sample: the average over
   time of each function and of R_0c, R_0h and R_0, of theta / (alpha_h + mu_H), and the

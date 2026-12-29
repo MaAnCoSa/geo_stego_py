@@ -93,7 +93,8 @@ $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir 
 | `--out-dir` | `results/run_<timestamp>` | Where the outputs go; created if missing |
 | `--overwrite` | off | Allow writing into a folder that already holds results |
 | `--device` | `cpu` | `cpu` or `gpu`; see [Running on a GPU](#running-on-a-gpu) |
-| `--infer` | none | ODE constants to infer as well as the betas: any of `theta`, `alpha_c`, `alpha_h` |
+| `--infer` | none | ODE constants to infer as well as the betas: any of `theta`, `alpha_c`, `alpha_h`, each as one scalar |
+| `--constant-networks` | off | Infer the `--infer` constants as networks of time, like the betas, as the runs before 2026-12-29 did |
 | `--n-train-points` | 10000 | Training points, taken from the training range (see `--train-sampling`) |
 | `--train-sampling` | `random` | `random`: the training range is a random 80% of the rows over the whole time range; `first`: the first 80% of the time range (the split before 2026-12-20) |
 | `--method` | `hmc` | `hmc`: the B-PINN, sampled with HMC; `pinn`: the deterministic PINN; see [Deterministic PINN](#deterministic-pinn) |
@@ -139,8 +140,15 @@ the `NEURALUQ_DEVICE` environment variable (see [Running on a GPU](#running-on-a
 
 By default, only beta_H(t) and beta_M(t) are inferred, and every other parameter of the
 ODE is fixed at its value in `ODE_CONSTANTS`. With `--infer`, any of `theta`, `alpha_c`
-and `alpha_h` is inferred too, the same way as the betas: as a small neural network of
-time, with its own starting value and a reference line in the plots.
+and `alpha_h` is inferred too, with its own starting value and a reference line in the
+plots. Each is one scalar, the same at every time: its value is the output transform of the
+table below applied to an unconstrained number with a N(0, `prior_sigma_constants`²)
+prior, which starts at 0, the starting value. With the default sigma of 1, the prior 90%
+range is about 0.30 to 3.1 for the alphas and 0.010 to 0.21 for theta.
+
+Until 2026-12-29 each one was a small network of time like the betas (61 weights for one
+number), which gave HMC many redundant directions; `--constant-networks` brings that back,
+to reproduce the earlier runs.
 
 ```bash
 $ geo-stego-py --infer theta alpha_c alpha_h --out-dir results/five_functions
@@ -166,9 +174,8 @@ own.
 
 Things to expect:
 
-- **Run time.** Each extra function adds about 3% to the sampling time, so all three add
-  about 9%. The functions' networks are small; nearly all the time goes into the state
-  network.
+- **Run time.** As networks, each extra function added about 3% to the sampling time;
+  as scalars they add less. Nearly all the time goes into the state network.
 - **Short runs.** With the inferred constants starting far from their true values, short
   runs often accept no proposals at all (acceptance rate 0), because the step size has no
   time to adapt. The smoke-run command above gives 0 with `--infer theta alpha_c alpha_h`.
@@ -210,8 +217,8 @@ Every run computes R_0 from the next-generation operator (Feng 1997; the LaTeX i
     R_0   = sqrt(R_0c² + R_0h²)
 
 with the disease-free populations N_M = Λ_M/μ_M, N_S = Λ_S/μ_H, N_S_m1 = Λ_S_m1/μ_H and
-N_H = N_S + N_S_m1 (the N_H of the ODE). The inferred functions (the betas, and θ, α_c, α_h
-when `--infer` is used) vary in time, so R_0 does too: it is evaluated for every HMC sample
+N_H = N_S + N_S_m1 (the N_H of the ODE). The betas vary in time (and so do θ, α_c, α_h
+with `--constant-networks`), so R_0 does too: it is evaluated for every HMC sample
 and time, and the others use their fixed value. R_0 depends on b only through β·b, so it is
 identifiable even though b is not. At the reference values of `synthetic_cols.csv`,
 R_0 = 1.616 (R_0c = 1.613, R_0h = 0.099).
@@ -378,8 +385,8 @@ run_experiment("data/my_data.csv", "results/my_data_run", config,
 - `constants` are the fixed parameters of the ODE. Those you don't infer must be right
   for your data; for those you do infer, the value in `constants` is ignored. The defaults
   (`ODE_CONSTANTS`) are the parameters that generated the example dataset.
-- `initial_values` are the starting values of the inferred functions. Each network's
-  output is anchored at its initial value, so choose values of the right order of
+- `initial_values` are the starting values of the inferred functions. Each function's
+  output (network or scalar) is anchored at its initial value, so choose values of the right order of
   magnitude.
 - `reference_values` are only used for the reference lines in the plots and the summary
   table. If you don't know the true values, pass your best estimate, such as the initial
@@ -399,8 +406,9 @@ repeat with longer runs.
 | `train_sampling` | `"random"` | `"random"`: the training range is a random 80% of the rows (seeded by `seed`), so the data constrains the whole time range and the held-out rows test interpolation. `"first"`: the first 80% of the rows, so the held-out rows test the forecast; the states then level off after the training end. |
 | `n_train_points` | 10000 | Points taken from the training range. The log-likelihood sums over every point, so more points make the posterior sharper and need a smaller HMC step. |
 | `layers_u` | (1, 20, 20, 12) | The state network. The first and last sizes must stay 1 and 12. |
-| `layers_functions` | (1, 20, 1) | The network of each inferred function (the betas, and theta or the alphas if inferred). The first and last sizes must stay 1. |
+| `layers_functions` | (1, 20, 1) | The network of each inferred function (the betas, and theta or the alphas with `--constant-networks`). The first and last sizes must stay 1. |
 | `prior_sigma_u`, `prior_sigma_functions` | 0.5, 1.0 | Prior std of the network weights. |
+| `prior_sigma_constants` | 1.0 | Prior std of the unconstrained scalar of each inferred constant; see [Inferring theta and the alphas](#inferring-theta-and-the-alphas). |
 | `noise` | 0.1 | Data likelihood: each state's sigma is `noise` times its std in the training data. Raise it for noisy data. |
 | `state_noise` | () | `(state, noise)` pairs that replace `noise` for single states, e.g. `(("z", 0.3), ("Y_m1_h", 0.3))` for columns of real data. If the predictions follow the noise of a column, raise its value; if they miss its trend, lower it. |
 | `weekly_states` | () | States of weekly data (`--weekly-states`), e.g. `("z", "Y_m1_h")`: their data likelihood uses only the observed weekly points in the training range, not every training point. See [Real case data](#real-case-data). |
@@ -414,6 +422,7 @@ repeat with longer runs.
 | `leapfrog_step` | 50 | Leapfrog steps per HMC step. More steps explore further per sample, but cost time. |
 | `seed` | 666 | Random seed. Runs with the same seed can still differ slightly. |
 | `inferred_constants` | () | ODE constants to infer as well as the betas; see [Inferring theta and the alphas](#inferring-theta-and-the-alphas). |
+| `constant_networks` | False | True infers them as networks of time instead of scalars (`--constant-networks`). |
 | `function_stride` | 100 | The inferred functions are evaluated on every 100th time point. |
 | `sample_chunk_size` | 200 | HMC samples predicted at once after sampling. Only the running mean and std of the states and the MSE of each sample are kept, so memory doesn't grow with `num_samples`. Lower it to save memory; the results don't change. |
 | `state_chunk_size`, `residual_chunk_size` | 20000, 2000 | Time points predicted at once (for each block of samples). Lower them to save memory; the results don't change. |

@@ -35,9 +35,12 @@ def parse_args(argv=None):
                         help="where TensorFlow runs (default: %(default)s)")
     parser.add_argument("--infer", nargs="+", choices=INFERABLE_CONSTANTS, default=[],
                         metavar="NAME",
-                        help="ODE constants to infer as functions of time, besides beta_H and "
-                             f"beta_M: any of {', '.join(INFERABLE_CONSTANTS)} "
+                        help="ODE constants to infer, besides beta_H(t) and beta_M(t): any of "
+                             f"{', '.join(INFERABLE_CONSTANTS)}, each as one scalar "
                              "(default: none; they stay fixed)")
+    parser.add_argument("--constant-networks", action="store_true",
+                        help="infer the --infer constants as networks of time, like the betas, "
+                             "as runs before 2026-12-29 did, instead of as scalars")
     parser.add_argument("--n-train-points", type=int, default=defaults.n_train_points)
     parser.add_argument("--train-sampling", choices=TRAIN_SAMPLINGS,
                         default=defaults.train_sampling,
@@ -103,6 +106,7 @@ def build_config(args):
         weekly_states=tuple(args.weekly_states),
         equation_sigma=tuple(args.pde_sigma),
         inferred_constants=tuple(args.infer),
+        constant_networks=args.constant_networks,
     )
 
 

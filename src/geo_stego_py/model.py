@@ -3,10 +3,16 @@
 import numpy as np
 
 from . import neuraluq as neuq
-from .config import FRACTION_FUNCTIONS, INITIAL_VALUES, ODE_CONSTANTS, STATE_NAMES
+from .config import (
+    FRACTION_FUNCTIONS,
+    INFERABLE_CONSTANTS,
+    INITIAL_VALUES,
+    ODE_CONSTANTS,
+    STATE_NAMES,
+)
 from .logs import logger
 from .neuraluq import variables as neuq_vars
-from .neuraluq.config import tf
+from .neuraluq.config import tf, tfp
 from .ode import sird
 
 
@@ -62,6 +68,67 @@ def anchored_sigmoid(value):
     return lambda x: tf.math.sigmoid(logit + x)
 
 
+class ScalarSamplable(neuq_vars._Samplable):
+    """One scalar with a N(0, sigma^2) prior, to sample with HMC; it starts at 0, like the
+    networks' weights."""
+
+    def __init__(self, sigma):
+        super().__init__()
+        self._num_tensors = 1
+        self._initial_values = [tf.zeros([1, 1], tf.float32)]
+        self.dist = tfp.distributions.Normal(loc=0.0, scale=float(sigma))
+
+    def log_prob(self, samples):
+        return tf.reduce_sum(self.dist.log_prob(samples[0]), axis=[-1, -2])
+
+    def sample(self, sample_shape=[]):
+        return [self.dist.sample(sample_shape=list(sample_shape) + [1, 1])]
+
+
+class ScalarTrainable(neuq_vars._Trainable):
+    """One trainable scalar, starting at 0, with the L2 penalty of its prior."""
+
+    def __init__(self, regularizer=None):
+        super().__init__()
+        self._num_tensors = 1
+        self.value = tf.Variable(tf.zeros([1, 1]), dtype=tf.float32)
+        self._trainable_variables = [self.value]
+        self.regularizer = regularizer
+
+    @property
+    def losses(self):
+        return [] if self.regularizer is None else [self.regularizer(self.value)]
+
+
+class Constant(neuq.surrogates.Surrogate):
+    """A function of time that is the same at every time: `output_transform` of one scalar.
+
+    Like FNN, with a sample axis on the scalar ([samples, 1, 1]) it tiles 2-D inputs to
+    [samples, points, 1] and returns them.
+    """
+
+    def __init__(self, output_transform):
+        self._input_transform = None
+        self._output_transform = output_transform
+
+    def __call__(self, inputs, var_list):
+        value = var_list[0]
+        if len(value.shape) == 3 and len(inputs.shape) == 2:
+            inputs = tf.tile(inputs[None, ...], [value.shape[0], 1, 1])
+        ones = tf.ones_like(inputs[..., :1], dtype=value.dtype)
+        return inputs, self.output_transform(value) * ones
+
+
+def scalar_variables(prior_sigma, config):
+    """The variable of an inferred constant: a N(0, prior_sigma^2) scalar to sample with
+    HMC or, for the deterministic PINN, a trainable scalar with the matching L2 penalty."""
+    if config.method == "hmc":
+        return {"prior": ScalarSamplable(prior_sigma)}
+    return {
+        "posterior": ScalarTrainable(regularizer=lambda w: tf.reduce_sum(w ** 2) / (2 * prior_sigma ** 2))
+    }
+
+
 def network_variables(layers, prior_sigma, config):
     """The weights of one network: a N(0, prior_sigma^2) prior to sample with HMC, or, for
     the deterministic PINN, trainable weights with the matching L2 penalty.
@@ -82,8 +149,35 @@ def network_variables(layers, prior_sigma, config):
     }
 
 
+def function_process(name, config, initial_values=INITIAL_VALUES):
+    """The process of one inferred function, with its output anchored at its initial value.
+
+    The betas are networks of time. theta and the alphas are scalars (`Constant`), unless
+    config.constant_networks makes them networks of time too, as in the runs before
+    2026-12-29: a 61-weight network for one number gave HMC many redundant directions.
+    """
+    output_transform = (
+        anchored_sigmoid(initial_values[name]) if name in FRACTION_FUNCTIONS
+        else anchored_softplus(initial_values[name])
+    )
+    if name in INFERABLE_CONSTANTS and not config.constant_networks:
+        return neuq.process.Process(
+            surrogate=Constant(output_transform),
+            **scalar_variables(config.prior_sigma_constants, config),
+        )
+    layers_functions = list(config.layers_functions)
+    return neuq.process.Process(
+        surrogate=neuq.surrogates.FNN(
+            layers=layers_functions,
+            input_transform=input_transform(config),
+            output_transform=output_transform,
+        ),
+        **network_variables(layers_functions, config.prior_sigma_functions, config),
+    )
+
+
 def build_processes(u_train, config, initial_values=INITIAL_VALUES):
-    """The state network u(t) and one network per inferred function.
+    """The state network u(t) and one process per inferred function (see function_process).
 
     Returns the processes, in the order [u, *config.function_names()], and the
     per-channel scale of the state network's output.
@@ -100,20 +194,8 @@ def build_processes(u_train, config, initial_values=INITIAL_VALUES):
         ),
         **network_variables(layers_u, config.prior_sigma_u, config),
     )
-    layers_functions = list(config.layers_functions)
     function_processes = [
-        neuq.process.Process(
-            surrogate=neuq.surrogates.FNN(
-                layers=layers_functions,
-                input_transform=input_scaling,
-                output_transform=(
-                    anchored_sigmoid(initial_values[name]) if name in FRACTION_FUNCTIONS
-                    else anchored_softplus(initial_values[name])
-                ),
-            ),
-            **network_variables(layers_functions, config.prior_sigma_functions, config),
-        )
-        for name in config.function_names()
+        function_process(name, config, initial_values) for name in config.function_names()
     ]
     return [process_u] + function_processes, channel_scale
 

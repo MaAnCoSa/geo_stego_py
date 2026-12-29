@@ -46,7 +46,7 @@ class ODEConstants:
 ODE_CONSTANTS = ODEConstants()
 
 # beta_H(t) and beta_M(t) are always inferred. These ODE constants can be inferred too,
-# each as a function of time, instead of being fixed at their ODE_CONSTANTS value.
+# instead of being fixed at their ODE_CONSTANTS value.
 INFERABLE_CONSTANTS = ("theta", "alpha_c", "alpha_h")
 # Inferred functions bounded in (0, 1), rather than only positive.
 FRACTION_FUNCTIONS = ("theta",)
@@ -115,7 +115,7 @@ class ExperimentConfig:
     train_sampling: str = "random"
 
     layers_u: tuple = (1, 20, 20, 12)  # state network
-    layers_functions: tuple = (1, 20, 1)  # beta_H(t) and beta_M(t)
+    layers_functions: tuple = (1, 20, 1)  # beta_H(t), beta_M(t) (and constant_networks)
     # The networks see (t - input_shift) * input_scale: weeks 27 to 53 become -1 to 1.
     # The old t * 0.01 squeezed them into 0.27 to 0.53, so an epidemic curve needed
     # weights far outside the prior (input_shift=0, input_scale=0.01 reproduces it).
@@ -125,6 +125,10 @@ class ExperimentConfig:
     # Prior sigmas of the network weights.
     prior_sigma_u: float = 0.5
     prior_sigma_functions: float = 1.0
+    # Prior sigma of each inferred constant's unconstrained scalar (0 is its initial value):
+    # with 1.0, alpha_c and alpha_h have a prior 90% range of about 0.30 to 3.1, and theta
+    # of about 0.01 to 0.21.
+    prior_sigma_constants: float = 1.0
 
     # Data likelihood: per-channel sigma = noise * the channel's training std.
     noise: float = 0.1
@@ -167,9 +171,11 @@ class ExperimentConfig:
     # and differ only in `seed`.
     split_seed: int | None = None
 
-    # ODE constants to infer as functions of time, like the betas (any of
-    # INFERABLE_CONSTANTS). The others stay fixed at their ODE_CONSTANTS value.
+    # ODE constants to infer (any of INFERABLE_CONSTANTS). The others stay fixed at their
+    # ODE_CONSTANTS value. Each is one scalar, unless `constant_networks` is True: then each
+    # is a network of time like the betas, as in the runs before 2026-12-29.
     inferred_constants: tuple = ()
+    constant_networks: bool = False
 
     # Post-processing. The functions are smooth, so a thinned time grid is enough for
     # them. Chunk sizes bound the peak memory of predictions (see predict_in_chunks):

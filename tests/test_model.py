@@ -270,3 +270,41 @@ def test_pinn_penalty_is_the_prior_on_the_weights(fresh_graph):
             penalty, weights = sess.run([tf.reduce_sum(p.posterior.losses), p.posterior.weights])
             expected = sum(np.sum(w ** 2) for w in weights) / (2 * sigma ** 2)
             assert penalty == pytest.approx(expected, rel=1e-5)
+
+
+def test_inferred_constants_are_scalars_by_default(fresh_graph):
+    from geo_stego_py.model import Constant
+
+    config = ExperimentConfig(inferred_constants=("theta", "alpha_c", "alpha_h"))
+    processes, _ = build_processes(np.random.default_rng(0).uniform(0, 1, size=(50, 12)), config, INITIAL_VALUES)
+    kinds = [type(p.surrogate).__name__ for p in processes]
+    assert kinds == ["FNN", "FNN", "FNN", "Constant", "Constant", "Constant"]
+    assert all(p.num_variables == 1 for p in processes[3:])
+    assert all(isinstance(p.surrogate, Constant) for p in processes[3:])
+    networks = ExperimentConfig(inferred_constants=("theta",), constant_networks=True)
+    processes, _ = build_processes(np.random.default_rng(0).uniform(0, 1, size=(50, 12)), networks, INITIAL_VALUES)
+    assert type(processes[-1].surrogate).__name__ == "FNN"
+
+
+def test_a_constant_is_the_same_at_every_time_and_tiles_like_fnn(fresh_graph):
+    from geo_stego_py.model import Constant
+
+    constant = Constant(anchored_softplus(1.1655))
+    t = tf.constant(np.linspace(27, 53, 4, dtype=np.float32).reshape([-1, 1]))
+    # one HMC state: [1, 1]; prediction samples: [samples, 1, 1]
+    _, single = constant(t, [tf.zeros([1, 1])])
+    inputs, several = constant(t, [tf.constant([[[0.0]], [[1.0]], [[-1.0]]])])
+    single, inputs, several = _run([single, inputs, several])
+    np.testing.assert_allclose(single, np.full((4, 1), 1.1655), rtol=1e-6)
+    assert inputs.shape == (3, 4, 1) and several.shape == (3, 4, 1)
+    assert np.all(several == several[:, :1])  # constant in time
+    assert several[2, 0, 0] < several[0, 0, 0] < several[1, 0, 0]
+
+
+def test_scalar_prior_is_a_normal_on_the_unconstrained_value(fresh_graph):
+    from geo_stego_py.model import ScalarSamplable
+
+    prior = ScalarSamplable(sigma=2.0)
+    assert prior.num_tensors == 1 and prior.initial_values[0].shape == (1, 1)
+    log_prob = _run(prior.log_prob([tf.constant([[1.0]])]))
+    assert log_prob == pytest.approx(-np.log(2.0 * np.sqrt(2 * np.pi)) - 1.0 / 8)

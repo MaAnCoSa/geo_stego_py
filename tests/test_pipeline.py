@@ -118,6 +118,11 @@ def test_smoke_run_with_inferred_constants(data_path, tmp_path, fresh_graph):
         "beta_H", "beta_M", "theta", "alpha_c", "alpha_h", "R_0c", "R_0h", "R_0",
     ]
     assert (tmp_path / "R_0.png").is_file()
+    # theta and the alphas are scalars: the same at every time in each sample
+    preds = np.load(tmp_path / "predictions.npz")
+    for name in ("theta", "alpha_c", "alpha_h"):
+        pred = preds[f"{name}_pred"]
+        np.testing.assert_allclose(pred, np.repeat(pred[:, :1], pred.shape[1], axis=1))
 
 
 def test_output_files_include_one_figure_per_function():
@@ -129,6 +134,27 @@ def test_output_files_include_one_figure_per_function():
     assert "diagnostics.csv" not in output_files(("beta_H", "beta_M"), "pinn")
     assert "z.png" in files and "y_m1_h.png" in files
     assert "infected_sum.png" not in files and "M_s_test.png" not in files
+
+
+@pytest.mark.slow
+def test_pinn_smoke_run_with_scalar_constants(data_path, tmp_path, fresh_graph):
+    config = ExperimentConfig(
+        method="pinn", n_train_points=2000, num_iterations=20,
+        inferred_constants=("theta", "alpha_c", "alpha_h"),
+    )
+    run_experiment(data_path, tmp_path, config)
+    table = pd.read_csv(tmp_path / "functions_summary.csv").set_index(["function", "range"])
+    for name in ("theta", "alpha_c", "alpha_h"):
+        row = table.loc[(name, "train")]
+        assert row["min_of_mean"] == pytest.approx(row["max_of_mean"])  # constant in time
+
+
+def test_cli_constant_networks_flag():
+    from geo_stego_py.cli import build_config, parse_args
+
+    assert not build_config(parse_args(["--infer", "theta"])[1]).constant_networks
+    _, args = parse_args(["--infer", "theta", "--constant-networks"])
+    assert build_config(args).constant_networks
 
 
 def test_cli_infer_flag():
