@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- `--hmc-adaptation windowed` (`ExperimentConfig.hmc_adaptation`): HMC with a diagonal mass
+  matrix and a dual-averaging step size, adapted in Stan-like windows over the whole
+  burn-in (`neuraluq.inferences.WindowedHMC`, added to the vendored NeuraLUQ; built from
+  TensorFlow Probability's `windowed_adaptive_hmc` kernel). It needs at least 100 burn-in
+  steps. The default stays `simple`, so default runs are unchanged.
 - Inferred constants (`--infer theta alpha_c alpha_h`) are now scalars, the same at every
   time: one unconstrained number each, with a N(0, `prior_sigma_constants`²) prior (default
   1.0) and the same output transforms and starting values as before (`model.Constant`,

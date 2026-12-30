@@ -100,6 +100,7 @@ $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir 
 | `--method` | `hmc` | `hmc`: the B-PINN, sampled with HMC; `pinn`: the deterministic PINN; see [Deterministic PINN](#deterministic-pinn) |
 | `--num-iterations` | 20000 | Adam iterations of the deterministic PINN |
 | `--learning-rate` | 0.001 | Adam learning rate of the deterministic PINN |
+| `--hmc-adaptation` | `simple` | How HMC adapts during burn-in: `simple` or `windowed` (mass matrix and dual averaging, needs `--num-burnin` of at least 100); see [HMC adaptation](#hmc-adaptation) |
 | `--num-samples` | 200 | HMC samples kept |
 | `--num-burnin` | 300 | HMC burn-in steps, which are discarded |
 | `--seed` | 666 | Random seed of the HMC chain (or of the PINN's starting weights), and of the random training split unless `--split-seed` is given |
@@ -267,6 +268,42 @@ folders (or `--out-dir`). The chains must have the same number of samples. Every
 starts from the same point (NeuraLUQ starts HMC with every weight at zero), not from
 overdispersed starting points, so their R-hat can understate the problem.
 
+Multi-chain runs so far (3 chains each, 4,000 samples, real data with the flags of
+`scripts/chains.sbatch`):
+
+| Job | Change | Result |
+|---|---|---|
+| 2303466 | burn-in 1,000 | R-hat 1.11–1.54; one chain jumped to Y_m1_h's weekly zigzag |
+| 2303530 | `--weekly-states z Y_m1_h`, burn-in 10,000 | R-hat 1.19–2.54; theta / (alpha_h + mu_H) wandered from 0.02 to 2.9 |
+| 2303829 | theta and the alphas as scalars | alpha_c converged (R-hat 1.015, ESS 469); theta / (alpha_h + mu_H) and R_0h nearly (classic R-hat 1.03 and 1.05); the betas and R_0 did not (R-hat 1.33–1.56, ESS 5–7) |
+
+### HMC adaptation
+
+HMC moves every variable with one step size, and the step size must suit the narrowest
+direction of the posterior, so the wide directions barely move. `--hmc-adaptation`
+chooses how the sampler adapts during burn-in:
+
+- `simple` (the default, and every run up to 2026-12-30): NeuraLUQ's HMC with TensorFlow
+  Probability's `SimpleStepSizeAdaptation`. During the first 80% of the burn-in the step
+  size is multiplied by 1.01 after each step accepted with probability above 0.75, and
+  divided by 1.01 otherwise; then it stays at its last value. Every variable has mass 1.
+- `windowed`: `neuraluq.inferences.WindowedHMC`, TensorFlow Probability's
+  `PreconditionedHamiltonianMonteCarlo` with a diagonal mass matrix
+  (`DiagonalMassMatrixAdaptation`) and a dual-averaging step size
+  (`DualAveragingStepSizeAdaptation`, Hoffman & Gelman 2014, target acceptance 0.75),
+  adapted in the windows of `tfp.experimental.mcmc.windowed_adaptive_hmc`, as Stan does.
+  The step size adapts over the whole burn-in. The mass of each variable is the inverse
+  of its posterior variance, estimated in the slow windows (5%, 10%, 20% and 40% of the
+  burn-in, after a first fast window of 15%), and each slow window starts a new
+  estimate; a last fast window of 10% tunes the step size to the final mass matrix. After
+  the burn-in both stay fixed.
+
+A diagonal mass matrix is the same as dividing each variable by its posterior sd and
+running plain HMC, so each variable moves in steps of its own size; it does not straighten
+correlations, such as the ridge of theta and alpha_h. The number of leapfrog steps stays
+`leapfrog_step`, so a step costs about the same as with `simple`. With fewer than 100
+burn-in steps the slow windows hold too few samples, so `windowed` refuses them.
+
 Computed after the fact from its `predictions.npz`, job 2281742 (one chain of 4,000
 samples) has an R-hat above 1.1 for every quantity except beta_H's classic R-hat (1.004;
 its rank-normalized R-hat is 1.157), and a bulk ESS between 2 and 12: the chain is far
@@ -417,7 +454,8 @@ repeat with longer runs.
 | `method` | `"hmc"` | `"hmc"`: the B-PINN, sampled with HMC. `"pinn"`: the deterministic PINN, trained with Adam; see [Deterministic PINN](#deterministic-pinn). |
 | `num_iterations`, `learning_rate` | 20000, 1e-3 | Adam iterations and learning rate of the deterministic PINN. |
 | `num_samples` | 200 | HMC samples kept. More samples give better statistics, but cost time and memory. |
-| `num_burnin` | 300 | HMC steps discarded at the start. The step size adapts during the first 80% of them. |
+| `hmc_adaptation` | `"simple"` | `"simple"` or `"windowed"`; see [HMC adaptation](#hmc-adaptation). |
+| `num_burnin` | 300 | HMC steps discarded at the start. The step size adapts during the first 80% of them (`"simple"`) or all of them (`"windowed"`). |
 | `init_time_step` | 1e-4 | Starting HMC step size. If the acceptance rate is near 0, lower it, or use fewer training points. |
 | `leapfrog_step` | 50 | Leapfrog steps per HMC step. More steps explore further per sample, but cost time. |
 | `seed` | 666 | Random seed. Runs with the same seed can still differ slightly. |
@@ -572,6 +610,8 @@ the script already sets), and `OUT_PREFIX` replaces `chains` in the folder name:
 
 ```bash
 OUT_PREFIX=weekly_burnin10000 scripts/submit_chains.sh --weekly-states z Y_m1_h --num-burnin 10000
+OUT_PREFIX=windowed scripts/submit_chains.sh --weekly-states z Y_m1_h --num-burnin 10000 \
+    --hmc-adaptation windowed
 ```
 
 The scripts use the account, the partition and the Python module (`python/3.12.3`) of the
@@ -625,11 +665,13 @@ Changes made in this project (code changes are marked `geo_stego_py change` in c
 | 2026-12-24 | `likelihoods.py` | `MSE` re-enabled (uncommented), for the deterministic PINN |
 | 2026-12-24 | `inferences/inference.py`, `inferences/ensemble.py`, `inferences/__init__.py` | `Optimizer` re-enabled (uncommented) and `ensemble.py` copied from NeuralUQ with `SEns` commented out, so that `DEns` can train the deterministic PINN |
 | 2026-12-24 | `utils.py` | `batch_samples` re-enabled (uncommented); `DEns` uses it |
+| 2026-12-30 | `inferences/mcmc.py`, `inferences/__init__.py` | `WindowedHMC` added: HMC with a diagonal mass matrix and a dual-averaging step size, built from TensorFlow Probability's windowed adaptation kernel; see [HMC adaptation](#hmc-adaptation) |
 | 2026-12-05 | `config.py` | `set_device` accepts `"gpu"`, which leaves `CUDA_VISIBLE_DEVICES` as it is. The device is read from the `NEURALUQ_DEVICE` environment variable, with `"cpu"` as the default. Before this change, the copy always ran on the CPU. |
 
 Simplifications the copy already had (the code is commented out, not deleted):
 
-- **Inference:** HMC, and `DEns` for the deterministic PINN (re-enabled on 2026-12-24).
+- **Inference:** HMC, `WindowedHMC` (added on 2026-12-30), and `DEns` for the
+  deterministic PINN (re-enabled on 2026-12-24).
   Snapshot ensembles (`SEns`), variational inference (`VI`) and the `LD`, `MALA` and
   `NUTS` samplers are disabled.
 - **Variables and surrogates:** only FNNs, Bayesian (`variables.fnn.Samplable`) or, since

@@ -94,6 +94,14 @@ TRAIN_SAMPLINGS = ("random", "first")
 # "hmc": the B-PINN, sampled with HMC. "pinn": the deterministic PINN, trained with Adam to
 # the minimum of the same negative log-posterior (the MAP estimate).
 METHODS = ("hmc", "pinn")
+# How HMC adapts during burn-in. "simple": one step size for every variable, raised or
+# lowered by 1% after each step of the first 80% of the burn-in (the runs up to
+# 2026-12-30). "windowed": a diagonal mass matrix and a dual-averaging step size, in
+# Stan-like windows over the whole burn-in (neuraluq.inferences.WindowedHMC).
+HMC_ADAPTATIONS = ("simple", "windowed")
+# The windowed adaptation's slow windows start at 5% of the burn-in; with fewer steps
+# than this they hold too few samples to estimate a variance, and the chain gets stuck.
+MIN_WINDOWED_BURNIN = 100
 
 
 @dataclass(frozen=True)
@@ -161,6 +169,7 @@ class ExperimentConfig:
     learning_rate: float = 1e-3
 
     # HMC. Change these to make the acceptance rate close to 0.6.
+    hmc_adaptation: str = "simple"
     num_samples: int = 200
     num_burnin: int = 300
     init_time_step: float = 0.0001
@@ -193,6 +202,16 @@ class ExperimentConfig:
             )
         if self.method not in METHODS:
             raise ValueError(f"method must be one of {METHODS}, got {self.method!r}")
+        if self.hmc_adaptation not in HMC_ADAPTATIONS:
+            raise ValueError(
+                f"hmc_adaptation must be one of {HMC_ADAPTATIONS}, got {self.hmc_adaptation!r}"
+            )
+        if (self.method == "hmc" and self.hmc_adaptation == "windowed"
+                and self.num_burnin < MIN_WINDOWED_BURNIN):
+            raise ValueError(
+                f"hmc_adaptation='windowed' needs num_burnin >= {MIN_WINDOWED_BURNIN}, "
+                f"got {self.num_burnin}"
+            )
         unknown_states = [name for name, _ in self.state_noise if name not in STATE_NAMES]
         if unknown_states:
             raise ValueError(f"state_noise names must be states, got {unknown_states}")

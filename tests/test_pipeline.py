@@ -149,6 +149,27 @@ def test_pinn_smoke_run_with_scalar_constants(data_path, tmp_path, fresh_graph):
         assert row["min_of_mean"] == pytest.approx(row["max_of_mean"])  # constant in time
 
 
+@pytest.mark.slow
+def test_smoke_run_with_windowed_adaptation(data_path, tmp_path, fresh_graph, caplog):
+    caplog.set_level("INFO", logger="geo_stego_py")
+    config = ExperimentConfig(
+        n_train_points=1000, num_samples=5, num_burnin=100, hmc_adaptation="windowed",
+        inferred_constants=("theta", "alpha_c", "alpha_h"),
+    )
+    result = run_experiment(data_path, tmp_path, config)
+    assert 0 <= result["acceptance_rate"] <= 1
+    assert len(pd.read_csv(tmp_path / "chain_samples.csv")) == 5
+    assert "windowed adaptation" in caplog.text
+
+
+def test_cli_hmc_adaptation_flag():
+    from geo_stego_py.cli import build_config, parse_args
+
+    assert build_config(parse_args([])[1]).hmc_adaptation == "simple"
+    _, args = parse_args(["--hmc-adaptation", "windowed", "--num-burnin", "200"])
+    assert build_config(args).hmc_adaptation == "windowed"
+
+
 def test_cli_constant_networks_flag():
     from geo_stego_py.cli import build_config, parse_args
 

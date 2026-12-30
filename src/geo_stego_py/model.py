@@ -309,8 +309,10 @@ def residual_fn(N, scale, constants=ODE_CONSTANTS, config=None):
 
 
 def make_hmc(config):
-    """Adaptive HMC with one shared step size."""
-    return neuq.inferences.HMC(
+    """Adaptive HMC: with one shared step size ("simple"), or with a diagonal mass matrix
+    and a dual-averaging step size ("windowed"), as config.hmc_adaptation says."""
+    sampler = neuq.inferences.HMC if config.hmc_adaptation == "simple" else neuq.inferences.WindowedHMC
+    return sampler(
         num_samples=config.num_samples,
         num_burnin=config.num_burnin,
         init_time_step=config.init_time_step,
@@ -358,7 +360,8 @@ def build_and_sample(training, config, initial_values=INITIAL_VALUES, constants=
     model.compile(make_hmc(config))
     steps = config.num_burnin + config.num_samples
     logger.info(
-        f"HMC sampling: {steps} steps ({config.num_burnin} burn-in) x {config.leapfrog_step} "
+        f"HMC sampling ({config.hmc_adaptation} adaptation): {steps} steps "
+        f"({config.num_burnin} burn-in) x {config.leapfrog_step} "
         f"leapfrog steps on {len(training.t_train)} points. No progress is shown until it ends."
     )
     samples, accepted = model.run()

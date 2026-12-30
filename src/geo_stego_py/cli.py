@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import (
+    HMC_ADAPTATIONS,
     INFERABLE_CONSTANTS,
     METHODS,
     STATE_NAMES,
@@ -55,6 +56,12 @@ def parse_args(argv=None):
                         help="Adam iterations of the deterministic PINN (default: %(default)s)")
     parser.add_argument("--learning-rate", type=float, default=defaults.learning_rate,
                         help="Adam learning rate of the deterministic PINN (default: %(default)s)")
+    parser.add_argument("--hmc-adaptation", choices=HMC_ADAPTATIONS,
+                        default=defaults.hmc_adaptation,
+                        help="simple: one step size, adapted by 1%% per step; windowed: a "
+                             "diagonal mass matrix and a dual-averaging step size, adapted in "
+                             "windows over the whole burn-in (needs --num-burnin of at least "
+                             "100) (default: %(default)s)")
     parser.add_argument("--num-samples", type=int, default=defaults.num_samples)
     parser.add_argument("--num-burnin", type=int, default=defaults.num_burnin)
     parser.add_argument("--seed", type=int, default=defaults.seed,
@@ -98,6 +105,7 @@ def build_config(args):
         method=args.method,
         num_iterations=args.num_iterations,
         learning_rate=args.learning_rate,
+        hmc_adaptation=args.hmc_adaptation,
         num_samples=args.num_samples,
         num_burnin=args.num_burnin,
         seed=args.seed,

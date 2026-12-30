@@ -308,3 +308,58 @@ def test_scalar_prior_is_a_normal_on_the_unconstrained_value(fresh_graph):
     assert prior.num_tensors == 1 and prior.initial_values[0].shape == (1, 1)
     log_prob = _run(prior.log_prob([tf.constant([[1.0]])]))
     assert log_prob == pytest.approx(-np.log(2.0 * np.sqrt(2 * np.pi)) - 1.0 / 8)
+
+
+def test_make_hmc_picks_the_sampler_of_the_adaptation():
+    from geo_stego_py import neuraluq as neuq
+
+    assert type(make_hmc(ExperimentConfig())) is neuq.inferences.HMC
+    windowed = make_hmc(ExperimentConfig(hmc_adaptation="windowed"))
+    assert type(windowed) is neuq.inferences.WindowedHMC
+    assert windowed.params["num_burnin"] == 300 and windowed.params["leapfrog_step"] == 50
+
+
+@pytest.mark.parametrize("bad", [
+    {"hmc_adaptation": "nuts"},
+    {"hmc_adaptation": "windowed", "num_burnin": 50},
+])
+def test_bad_hmc_adaptation_settings(bad):
+    with pytest.raises(ValueError):
+        ExperimentConfig(**bad)
+
+
+def test_windowed_pinn_ignores_the_burnin_check():
+    ExperimentConfig(method="pinn", hmc_adaptation="windowed", num_burnin=0)
+
+
+def _sample_two_scales(sampler_class):
+    """A Gaussian whose two parts have standard deviations 0.01 and 10."""
+    sd = [np.full((1, 3), 0.01, np.float32), np.full((2, 2), 10.0, np.float32)]
+
+    def log_prob(a, b):
+        return -0.5 * tf.reduce_sum((a / sd[0]) ** 2) - 0.5 * tf.reduce_sum((b / sd[1]) ** 2)
+
+    sampler = sampler_class(num_samples=2000, num_burnin=1000, init_time_step=1e-3,
+                            leapfrog_step=10, seed=1)
+    sampler.make_sampler(log_prob, [tf.zeros([1, 3]), tf.zeros([2, 2])])
+    with tf.Session() as sess:
+        (a, b), accepted = sess.run(sampler.sampler())
+    return np.std(a, axis=0).mean(), np.std(b, axis=0).mean(), np.mean(accepted)
+
+
+def test_windowed_hmc_explores_both_scales(fresh_graph):
+    # One step size for both parts has to suit the narrow one, so plain HMC barely moves
+    # along the wide one; the mass matrix rescales each part.
+    from geo_stego_py.neuraluq.inferences import WindowedHMC
+
+    sd_narrow, sd_wide, acceptance = _sample_two_scales(WindowedHMC)
+    assert sd_narrow == pytest.approx(0.01, rel=0.3)
+    assert sd_wide == pytest.approx(10, rel=0.3)
+    assert acceptance > 0.5
+
+
+def test_simple_hmc_misses_the_wide_scale(fresh_graph):
+    from geo_stego_py.neuraluq.inferences import HMC
+
+    _, sd_wide, _ = _sample_two_scales(HMC)
+    assert sd_wide < 5
