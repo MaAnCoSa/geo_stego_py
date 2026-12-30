@@ -101,6 +101,7 @@ $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir 
 | `--num-iterations` | 20000 | Adam iterations of the deterministic PINN |
 | `--learning-rate` | 0.001 | Adam learning rate of the deterministic PINN |
 | `--hmc-adaptation` | `simple` | How HMC adapts during burn-in: `simple` or `windowed` (mass matrix and dual averaging, needs `--num-burnin` of at least 100); see [HMC adaptation](#hmc-adaptation) |
+| `--leapfrog-steps` | 50 | Leapfrog steps per HMC step; the trajectory is this many step sizes long, and a step costs this many gradients |
 | `--init-weights` | none | Start the HMC chain at the `weights.npz` of a `--method pinn` run with the same networks, instead of at all-zero weights; see [Starting HMC at the PINN](#starting-hmc-at-the-pinn) |
 | `--num-samples` | 200 | HMC samples kept |
 | `--num-burnin` | 300 | HMC burn-in steps, which are discarded |
@@ -483,7 +484,7 @@ repeat with longer runs.
 | `hmc_adaptation` | `"simple"` | `"simple"` or `"windowed"`; see [HMC adaptation](#hmc-adaptation). |
 | `num_burnin` | 300 | HMC steps discarded at the start. The step size adapts during the first 80% of them (`"simple"`) or all of them (`"windowed"`). |
 | `init_time_step` | 1e-4 | Starting HMC step size. If the acceptance rate is near 0, lower it, or use fewer training points. |
-| `leapfrog_step` | 50 | Leapfrog steps per HMC step. More steps explore further per sample, but cost time. |
+| `leapfrog_step` | 50 | Leapfrog steps per HMC step (`--leapfrog-steps`). More steps explore further per sample, but cost time in proportion. |
 | `seed` | 666 | Random seed. Runs with the same seed can still differ slightly. |
 | `inferred_constants` | () | ODE constants to infer as well as the betas; see [Inferring theta and the alphas](#inferring-theta-and-the-alphas). |
 | `constant_networks` | False | True infers them as networks of time instead of scalars (`--constant-networks`). |

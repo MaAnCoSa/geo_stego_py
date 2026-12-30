@@ -218,6 +218,8 @@ class ExperimentConfig:
                 f"hmc_adaptation='windowed' needs num_burnin >= {MIN_WINDOWED_BURNIN}, "
                 f"got {self.num_burnin}"
             )
+        if self.leapfrog_step < 1:
+            raise ValueError(f"leapfrog_step must be at least 1, got {self.leapfrog_step}")
         if self.init_weights is not None and self.method != "hmc":
             raise ValueError("init_weights starts an HMC chain; it needs method='hmc'")
         unknown_states = [name for name, _ in self.state_noise if name not in STATE_NAMES]

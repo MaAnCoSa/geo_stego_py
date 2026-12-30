@@ -193,6 +193,19 @@ def test_cli_init_weights_flag():
     assert build_config(args).init_weights == "results/pinn/weights.npz"
 
 
+def test_cli_leapfrog_steps_flag():
+    from geo_stego_py.cli import build_config, parse_args
+
+    assert build_config(parse_args([])[1]).leapfrog_step == 50
+    _, args = parse_args(["--leapfrog-steps", "150"])
+    assert build_config(args).leapfrog_step == 150
+
+
+def test_leapfrog_step_must_be_positive():
+    with pytest.raises(ValueError, match="leapfrog_step"):
+        ExperimentConfig(leapfrog_step=0)
+
+
 def test_init_weights_needs_hmc():
     with pytest.raises(ValueError, match="init_weights"):
         ExperimentConfig(method="pinn", init_weights="weights.npz")

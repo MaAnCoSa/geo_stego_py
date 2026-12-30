@@ -64,6 +64,10 @@ def parse_args(argv=None):
                              "100) (default: %(default)s)")
     parser.add_argument("--num-samples", type=int, default=defaults.num_samples)
     parser.add_argument("--num-burnin", type=int, default=defaults.num_burnin)
+    parser.add_argument("--leapfrog-steps", type=int, default=defaults.leapfrog_step,
+                        help="leapfrog steps per HMC step: the trajectory is this many step "
+                             "sizes long, and each HMC step costs that many gradients "
+                             "(default: %(default)s)")
     parser.add_argument("--seed", type=int, default=defaults.seed,
                         help="random seed of the HMC chain, or of the PINN's starting weights, "
                              "and of the random split unless --split-seed is given "
@@ -111,6 +115,7 @@ def build_config(args):
         hmc_adaptation=args.hmc_adaptation,
         num_samples=args.num_samples,
         num_burnin=args.num_burnin,
+        leapfrog_step=args.leapfrog_steps,
         seed=args.seed,
         split_seed=args.split_seed,
         init_weights=args.init_weights,

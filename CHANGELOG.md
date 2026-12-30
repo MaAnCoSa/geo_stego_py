@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- `--leapfrog-steps` sets `ExperimentConfig.leapfrog_step` (default 50, unchanged) from the
+  command line, for longer HMC trajectories.
 - `--init-weights WEIGHTS_NPZ` (`ExperimentConfig.init_weights`): starts the HMC chain at the
   weights of a deterministic PINN run instead of at all-zero weights. `--method pinn` runs
   now write those weights to `weights.npz`. The vendored NeuraLUQ is unchanged: the model's
