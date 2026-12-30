@@ -3,7 +3,8 @@
 # geo-stego-chains, which writes diagnostics.csv, traces.png and chains.csv to
 # results/<OUT_PREFIX>_<array job id>/. Run it from the repository root. Its arguments go to
 # geo-stego-py, e.g.
-#   OUT_PREFIX=weekly_burnin10000 scripts/submit_chains.sh --weekly-states z Y_m1_h --num-burnin 10000
+#   OUT_PREFIX=pinn_start bash scripts/submit_chains.sh
+# (the current setup, each chain started at its PINN; see scripts/chains.sbatch).
 # The R-hat job has to be submitted while the chains are queued or running: once they have
 # ended, Slurm soon forgets them and refuses the dependency ("Job dependency problem"). Then
 # run geo-stego-chains by hand.

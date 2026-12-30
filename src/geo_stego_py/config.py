@@ -71,7 +71,8 @@ REFERENCE_VALUES = {
 def output_files(function_names, method="hmc"):
     """Every file a run writes, given the names of its inferred functions and its method.
 
-    Only HMC writes the convergence diagnostics: the PINN has a single "sample".
+    Only HMC writes the convergence diagnostics: the PINN has a single "sample". Only the
+    PINN writes its trained weights, which can start an HMC chain (`init_weights`).
     """
     return (
         "predictions.npz",
@@ -86,7 +87,8 @@ def output_files(function_names, method="hmc"):
         "y_m1_h.png",
         "mse_by_sample.csv",
         "mse_by_sample.png",
-        *(("chain_samples.csv", "diagnostics.csv", "traces.png") if method == "hmc" else ()),
+        *(("chain_samples.csv", "diagnostics.csv", "traces.png") if method == "hmc"
+          else ("weights.npz",)),
     )
 
 
@@ -175,6 +177,10 @@ class ExperimentConfig:
     init_time_step: float = 0.0001
     leapfrog_step: int = 50
     seed: int = 666
+    # The weights.npz of a deterministic PINN run with the same networks, to start the HMC
+    # chain at the PINN's minimum instead of at all-zero weights. From zero weights, chain 2
+    # of job 2304137 (windowed) never left the start and froze there.
+    init_weights: str | None = None
     # Seed of the random split; None uses `seed`, as runs before 2026-12-29 did. Chains
     # compared with R-hat must sample the same posterior, so they share the split seed
     # and differ only in `seed`.
@@ -212,6 +218,8 @@ class ExperimentConfig:
                 f"hmc_adaptation='windowed' needs num_burnin >= {MIN_WINDOWED_BURNIN}, "
                 f"got {self.num_burnin}"
             )
+        if self.init_weights is not None and self.method != "hmc":
+            raise ValueError("init_weights starts an HMC chain; it needs method='hmc'")
         unknown_states = [name for name, _ in self.state_noise if name not in STATE_NAMES]
         if unknown_states:
             raise ValueError(f"state_noise names must be states, got {unknown_states}")

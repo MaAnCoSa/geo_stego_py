@@ -68,6 +68,9 @@ def parse_args(argv=None):
                         help="random seed of the HMC chain, or of the PINN's starting weights, "
                              "and of the random split unless --split-seed is given "
                              "(default: %(default)s)")
+    parser.add_argument("--init-weights", default=defaults.init_weights, metavar="WEIGHTS_NPZ",
+                        help="start the HMC chain at the weights.npz of a --method pinn run with "
+                             "the same networks, instead of at all-zero weights")
     parser.add_argument("--split-seed", type=int, default=defaults.split_seed,
                         help="random seed of the random split only, so that chains with "
                              "different --seed sample the same posterior (default: --seed)")
@@ -110,6 +113,7 @@ def build_config(args):
         num_burnin=args.num_burnin,
         seed=args.seed,
         split_seed=args.split_seed,
+        init_weights=args.init_weights,
         state_noise=tuple(args.state_noise),
         weekly_states=tuple(args.weekly_states),
         equation_sigma=tuple(args.pde_sigma),

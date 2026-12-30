@@ -363,3 +363,15 @@ def test_simple_hmc_misses_the_wide_scale(fresh_graph):
 
     _, sd_wide, _ = _sample_two_scales(HMC)
     assert sd_wide < 5
+
+
+def test_initial_state_from_refuses_weights_of_other_networks(tmp_path):
+    from geo_stego_py.model import initial_state_from
+
+    path = tmp_path / "weights.npz"
+    np.savez(path, np.ones((1, 20)), np.ones((1, 1)))
+    initial = [tf.zeros([1, 20]), tf.zeros([1, 1])]
+    state = initial_state_from(path, initial)
+    assert [tuple(int(d) for d in s.shape) for s in state] == [(1, 20), (1, 1)]
+    with pytest.raises(ValueError, match="same networks"):
+        initial_state_from(path, [tf.zeros([1, 20]), tf.zeros([1, 2])])

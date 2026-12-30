@@ -308,6 +308,23 @@ def residual_fn(N, scale, constants=ODE_CONSTANTS, config=None):
     return residual
 
 
+def initial_state_from(path, initial_values):
+    """The weights saved by a PINN run (weights.npz), as the initial state of HMC.
+
+    They must match `initial_values`, the HMC state of all-zero weights, tensor by tensor:
+    the PINN has to have the same networks and inferred functions.
+    """
+    with np.load(path) as saved:
+        arrays = [saved[f"arr_{i}"] for i in range(len(saved.files))]
+    shapes = [tuple(int(d) for d in value.shape) for value in initial_values]
+    if [a.shape for a in arrays] != shapes:
+        raise ValueError(
+            f"{path} has tensors of shapes {[a.shape for a in arrays]}, but this model's HMC "
+            f"state has {shapes}: the PINN must have the same networks and inferred functions"
+        )
+    return [tf.constant(a, tf.float32) for a in arrays]
+
+
 def make_hmc(config):
     """Adaptive HMC: with one shared step size ("simple"), or with a diagonal mass matrix
     and a dual-averaging step size ("windowed"), as config.hmc_adaptation says."""
@@ -356,6 +373,12 @@ def build_and_sample(training, config, initial_values=INITIAL_VALUES, constants=
     Returns the processes, the samples, the model and whether each sample was accepted.
     """
     model, processes = build_model(training, config, initial_values, constants)
+    if config.init_weights is not None:
+        # compile hands these to the sampler as its starting state.
+        model.global_processes._initial_values = initial_state_from(
+            config.init_weights, model.global_processes.initial_values
+        )
+        logger.info(f"HMC starts at the weights of {config.init_weights}")
     logger.info("Model built; compiling HMC")
     model.compile(make_hmc(config))
     steps = config.num_burnin + config.num_samples

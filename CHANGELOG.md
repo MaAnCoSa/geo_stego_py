@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+- `--init-weights WEIGHTS_NPZ` (`ExperimentConfig.init_weights`): starts the HMC chain at the
+  weights of a deterministic PINN run instead of at all-zero weights. `--method pinn` runs
+  now write those weights to `weights.npz`. The vendored NeuraLUQ is unchanged: the model's
+  initial HMC state is replaced after it is built (`model.initial_state_from` checks the
+  shapes). By default HMC still starts at zero.
+- `scripts/chains.sbatch` runs the current setup by itself (scalar constants, weekly z and
+  Y_m1_h, `windowed` adaptation, burn-in 10,000, 4,000 samples), and each task first trains
+  the PINN with its seed and starts its chain there (`PINN_START=0` to skip it).
+
 - `--hmc-adaptation windowed` (`ExperimentConfig.hmc_adaptation`): HMC with a diagonal mass
   matrix and a dual-averaging step size, adapted in Stan-like windows over the whole
   burn-in (`neuraluq.inferences.WindowedHMC`, added to the vendored NeuraLUQ; built from

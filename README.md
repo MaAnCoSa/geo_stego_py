@@ -101,6 +101,7 @@ $ geo-stego-py --n-train-points 2000 --num-samples 10 --num-burnin 20 --out-dir 
 | `--num-iterations` | 20000 | Adam iterations of the deterministic PINN |
 | `--learning-rate` | 0.001 | Adam learning rate of the deterministic PINN |
 | `--hmc-adaptation` | `simple` | How HMC adapts during burn-in: `simple` or `windowed` (mass matrix and dual averaging, needs `--num-burnin` of at least 100); see [HMC adaptation](#hmc-adaptation) |
+| `--init-weights` | none | Start the HMC chain at the `weights.npz` of a `--method pinn` run with the same networks, instead of at all-zero weights; see [Starting HMC at the PINN](#starting-hmc-at-the-pinn) |
 | `--num-samples` | 200 | HMC samples kept |
 | `--num-burnin` | 300 | HMC burn-in steps, which are discarded |
 | `--seed` | 666 | Random seed of the HMC chain (or of the PINN's starting weights), and of the random training split unless `--split-seed` is given |
@@ -208,6 +209,30 @@ zero std. The loss is printed to stdout every 1000 iterations, and the final los
 tests on `combined_cols.csv` (seed 1234, 5000 iterations), a learning rate of 0.01 reached a
 lower loss than 0.001.
 
+With the current setup (scalar constants and `--weekly-states z Y_m1_h`), six starting
+seeds (1234 and 1 to 5; 50,000 iterations, learning rate 0.01, 25 to 29 min each on 4 CPUs)
+reach the same point: theta / (alpha_h + mu_H) = 0.0206 in all six, theta about 0.025,
+alpha_h about 1.22, alpha_c 1.726 and R_0 1.615 to 1.620, close to the B-PINN of job
+2303829. With theta and the alphas as networks of time, the same six seeds had all fallen to
+theta ≈ 2e-10 and alpha_h ≈ 0.002.
+
+#### Starting HMC at the PINN
+
+A PINN run also writes `weights.npz`: its trained weights, in the order of the HMC state.
+`--init-weights PATH` starts an HMC chain there instead of at all-zero weights (the
+networks and inferred functions must be the same; a mismatch is an error):
+
+```console
+$ geo-stego-py --method pinn ... --seed 1234 --num-iterations 50000 --learning-rate 0.01 \
+    --out-dir results/pinn_seed_1234
+$ geo-stego-py ... --seed 1234 --hmc-adaptation windowed --num-burnin 10000 \
+    --init-weights results/pinn_seed_1234/weights.npz
+```
+
+From all-zero weights, chain 2 of job 2304137 (`windowed`) never left the start: the slow
+windows estimated tiny variances there, and it froze. `scripts/chains.sbatch` now starts
+each chain at the PINN trained with the chain's seed.
+
 ### Basic reproduction number
 
 Every run computes R_0 from the next-generation operator (Feng 1997; the LaTeX is in
@@ -276,6 +301,7 @@ Multi-chain runs so far (3 chains each, 4,000 samples, real data with the flags 
 | 2303466 | burn-in 1,000 | R-hat 1.11–1.54; one chain jumped to Y_m1_h's weekly zigzag |
 | 2303530 | `--weekly-states z Y_m1_h`, burn-in 10,000 | R-hat 1.19–2.54; theta / (alpha_h + mu_H) wandered from 0.02 to 2.9 |
 | 2303829 | theta and the alphas as scalars | alpha_c converged (R-hat 1.015, ESS 469); theta / (alpha_h + mu_H) and R_0h nearly (classic R-hat 1.03 and 1.05); the betas and R_0 did not (R-hat 1.33–1.56, ESS 5–7) |
+| 2304137 | `--hmc-adaptation windowed` | acceptance 0.74–0.77; chain 2 froze near the zero-weight start (beta_H 0.0007, data MSE 1.0), so R-hat 1.72–1.99. Chains 1 and 3 alone: R-hat 1.06–1.10 for the betas and R_0 (ESS 22–26), but 1.18 for alpha_c (ESS 15) |
 
 ### HMC adaptation
 
@@ -525,6 +551,7 @@ Each run writes these files to its output folder:
 | `chain_samples.csv` | HMC only: one row per sample with whether it was accepted and the scalar summaries of [Convergence diagnostics](#convergence-diagnostics) |
 | `diagnostics.csv`, `traces.png` | HMC only: R-hat, ESS and MCSE of this chain, and the traces |
 | `predictions.npz` | Every prediction, so you can redraw plots without sampling again |
+| `weights.npz` | PINN only: the trained weights, to start HMC there (`--init-weights`) |
 | `run.log` | The progress log (command-line runs only; see below) |
 
 ### Progress log
@@ -594,9 +621,13 @@ geo-stego-py --out-dir "results/run_$SLURM_JOB_ID"
 After a job ends, `sacct -j <job id> --format=JobID,State,Elapsed,ReqMem,MaxRSS` shows
 how much memory it requested and how much it used.
 
-**Several chains.** `scripts/chains.sbatch` runs three chains of the best setup (job 2281742, in [Real case data](#real-case-data)) as a
-job array (seeds 1234, 2027 and 31415, all with `--split-seed 1234`), each in
-`results/chains_<array job id>/seed_<seed>/`. Submit it from the repository root with
+**Several chains.** `scripts/chains.sbatch` runs three chains of the current setup (scalar
+constants, `--weekly-states z Y_m1_h`, `windowed` adaptation, burn-in 10,000, 4,000
+samples) as a job array (seeds 1234, 2027 and 31415, all with `--split-seed 1234`). Each
+task first trains the deterministic PINN with its seed, in
+`results/chains_<array job id>/pinn_seed_<seed>/`, and starts its chain at the PINN's weights,
+in `results/chains_<array job id>/seed_<seed>/`; `PINN_START=0` skips the PINN and starts at
+all-zero weights, as runs up to job 2304137 did. Submit it from the repository root with
 
 ```bash
 scripts/submit_chains.sh
@@ -609,10 +640,13 @@ job 2303466). Arguments of `submit_chains.sh` go to `geo-stego-py` (they replace
 the script already sets), and `OUT_PREFIX` replaces `chains` in the folder name:
 
 ```bash
-OUT_PREFIX=weekly_burnin10000 scripts/submit_chains.sh --weekly-states z Y_m1_h --num-burnin 10000
-OUT_PREFIX=windowed scripts/submit_chains.sh --weekly-states z Y_m1_h --num-burnin 10000 \
-    --hmc-adaptation windowed
+OUT_PREFIX=pinn_start bash scripts/submit_chains.sh
+PINN_START=0 OUT_PREFIX=windowed bash scripts/submit_chains.sh   # like job 2304137
+OUT_PREFIX=simple bash scripts/submit_chains.sh --hmc-adaptation simple
 ```
+
+Before 2026-12-31 the script set only the data flags and a burn-in of 1,000, and the runs
+added the rest: job 2303829 was `--weekly-states z Y_m1_h --num-burnin 10000` on top of it.
 
 The scripts use the account, the partition and the Python module (`python/3.12.3`) of the
 cluster they were written for; change them for yours. Submit the R-hat job while the chains

@@ -132,6 +132,8 @@ def test_output_files_include_one_figure_per_function():
     assert {"R_0c.png", "R_0h.png", "R_0_contributions.png"} <= set(files)
     assert {"chain_samples.csv", "diagnostics.csv", "traces.png"} <= set(files)
     assert "diagnostics.csv" not in output_files(("beta_H", "beta_M"), "pinn")
+    assert "weights.npz" in output_files(("beta_H", "beta_M"), "pinn")
+    assert "weights.npz" not in files
     assert "z.png" in files and "y_m1_h.png" in files
     assert "infected_sum.png" not in files and "M_s_test.png" not in files
 
@@ -160,6 +162,40 @@ def test_smoke_run_with_windowed_adaptation(data_path, tmp_path, fresh_graph, ca
     assert 0 <= result["acceptance_rate"] <= 1
     assert len(pd.read_csv(tmp_path / "chain_samples.csv")) == 5
     assert "windowed adaptation" in caplog.text
+
+
+@pytest.mark.slow
+def test_hmc_starts_at_the_pinn_weights(data_path, tmp_path):
+    from geo_stego_py.neuraluq.config import tf
+
+    constants = ("theta", "alpha_c", "alpha_h")
+    pinn = ExperimentConfig(method="pinn", n_train_points=1000, num_iterations=300,
+                            learning_rate=0.01, inferred_constants=constants)
+    tf.reset_default_graph()
+    run_experiment(data_path, tmp_path / "pinn", pinn)
+    pinn_mse = pd.read_csv(tmp_path / "pinn" / "mse_by_sample.csv")["mse_train"][0]
+    tf.reset_default_graph()
+    hmc = ExperimentConfig(n_train_points=1000, num_samples=3, num_burnin=2,
+                           inferred_constants=constants,
+                           init_weights=str(tmp_path / "pinn" / "weights.npz"))
+    run_experiment(data_path, tmp_path / "hmc", hmc)
+    tf.reset_default_graph()
+    # A few tiny HMC steps stay at the PINN's fit, far from the fit of all-zero weights.
+    hmc_mse = pd.read_csv(tmp_path / "hmc" / "mse_by_sample.csv")["mse_train"]
+    assert hmc_mse[0] == pytest.approx(pinn_mse, rel=0.05)
+
+
+def test_cli_init_weights_flag():
+    from geo_stego_py.cli import build_config, parse_args
+
+    assert build_config(parse_args([])[1]).init_weights is None
+    _, args = parse_args(["--init-weights", "results/pinn/weights.npz"])
+    assert build_config(args).init_weights == "results/pinn/weights.npz"
+
+
+def test_init_weights_needs_hmc():
+    with pytest.raises(ValueError, match="init_weights"):
+        ExperimentConfig(method="pinn", init_weights="weights.npz")
 
 
 def test_cli_hmc_adaptation_flag():

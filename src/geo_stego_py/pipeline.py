@@ -80,6 +80,8 @@ def run_experiment(
                 training, config, initial_values, constants
             )
         accepted = acceptance_rate = None
+        # In the order of the HMC state, so that an HMC run can start from them.
+        np.savez(out_dir / "weights.npz", *[np.asarray(s[0]) for s in samples])
     else:
         with stage("building the model and HMC sampling"):
             processes, samples, model, accepted = build_and_sample(
