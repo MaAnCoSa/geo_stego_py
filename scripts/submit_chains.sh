@@ -1,5 +1,5 @@
 #!/bin/bash
-# Submits the three chains (scripts/chains.sbatch) and, once all of them have succeeded,
+# Submits the eight chains (scripts/chains.sbatch) and, once all of them have succeeded,
 # geo-stego-chains, which writes diagnostics.csv, traces.png and chains.csv to
 # results/<OUT_PREFIX>_<array job id>/. Run it from the repository root. Its arguments go to
 # geo-stego-py, e.g.

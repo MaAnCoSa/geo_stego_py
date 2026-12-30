@@ -622,9 +622,10 @@ geo-stego-py --out-dir "results/run_$SLURM_JOB_ID"
 After a job ends, `sacct -j <job id> --format=JobID,State,Elapsed,ReqMem,MaxRSS` shows
 how much memory it requested and how much it used.
 
-**Several chains.** `scripts/chains.sbatch` runs three chains of the current setup (scalar
+**Several chains.** `scripts/chains.sbatch` runs eight chains of the current setup (scalar
 constants, `--weekly-states z Y_m1_h`, `windowed` adaptation, burn-in 10,000, 4,000
-samples) as a job array (seeds 1234, 2027 and 31415, all with `--split-seed 1234`). Each
+samples) as a job array (seeds 1234, 2027, 31415, 4242, 777, 9001, 2718 and 1618, all with `--split-seed 1234`;
+up to job 2307610 it ran only the first three). Each
 task first trains the deterministic PINN with its seed, in
 `results/chains_<array job id>/pinn_seed_<seed>/`, and starts its chain at the PINN's weights,
 in `results/chains_<array job id>/seed_<seed>/`; `PINN_START=0` skips the PINN and starts at
@@ -634,9 +635,9 @@ all-zero weights, as runs up to job 2304137 did. Submit it from the repository r
 scripts/submit_chains.sh
 ```
 
-which also queues `geo-stego-chains` to run once all three have succeeded, writing the
+which also queues `geo-stego-chains` to run once all of them have succeeded, writing the
 diagnostics over the chains to `results/chains_<array job id>/`. If the cluster runs the
-three tasks at once, they take about as long as one run (54 to 62 min for 4,000 samples,
+tasks at once, they take about as long as one run (54 to 62 min for 4,000 samples,
 job 2303466). Arguments of `submit_chains.sh` go to `geo-stego-py` (they replace an option
 the script already sets), and `OUT_PREFIX` replaces `chains` in the folder name:
 

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- `scripts/chains.sbatch` runs eight chains instead of three (seeds 1234, 2027, 31415,
+  4242, 777, 9001, 2718, 1618), so that the ESS over the chains is larger.
 - `--leapfrog-steps` sets `ExperimentConfig.leapfrog_step` (default 50, unchanged) from the
   command line, for longer HMC trajectories.
 - `--init-weights WEIGHTS_NPZ` (`ExperimentConfig.init_weights`): starts the HMC chain at the

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Three HMC chains of the current setup (scalar constants, weekly z and Y_m1_h, windowed
+# Eight HMC chains of the current setup (scalar constants, weekly z and Y_m1_h, windowed
 # adaptation), one per array task, all on the same random split (--split-seed 1234) and
 # each with its own seed. Each task first trains the deterministic PINN with its seed and
 # starts its chain at the PINN's weights (--init-weights); PINN_START=0 skips that and
@@ -15,7 +15,7 @@
 #SBATCH --account=p046
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --array=0-2
+#SBATCH --array=0-7
 #SBATCH --time=08:00:00
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
@@ -24,7 +24,8 @@
 
 set -euo pipefail
 
-SEEDS=(1234 2027 31415)
+# The first three are the seeds of the three-chain jobs up to 2307610.
+SEEDS=(1234 2027 31415 4242 777 9001 2718 1618)
 SEED=${SEEDS[$SLURM_ARRAY_TASK_ID]}
 OUT="results/${OUT_PREFIX:-chains}_${SLURM_ARRAY_JOB_ID}"
 
