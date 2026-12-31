@@ -41,6 +41,36 @@ def plot_function(path, name, t_functions, mu, std, reference, initial, t_train_
     plt.close(fig)
 
 
+def plot_constant(path, name, samples, reference, initial):
+    """The posterior distribution of one inferred constant: a histogram of its samples.
+
+    A constant is the same at every time, so its time plot (plot_function) is a flat band;
+    the histogram shows the shape of the distribution instead. A deterministic PINN has a
+    single sample, drawn as a line.
+    """
+    samples = np.asarray(samples, dtype=float).reshape([-1])
+    mean, std = float(np.mean(samples)), float(np.std(samples))
+    fig, ax = plt.subplots(figsize=(7, 5))
+    if len(samples) > 1:
+        ax.hist(samples, bins=60, density=True, color="C1", alpha=0.6, label="posterior samples")
+        ax.axvline(mean, color="C1", label=f"mean {mean:.4g}")
+        for edge in (mean - 2 * std, mean + 2 * std):
+            ax.axvline(edge, color="C1", linestyle=":")
+        ax.set_ylabel("density")
+        title = f"{name}: {mean:.4g} ± {std:.2g} (mean ± std, dotted ±2 std)"
+    else:
+        ax.axvline(mean, color="C1", label=f"estimate {mean:.4g}")
+        ax.set_yticks([])
+        title = f"{name}: {mean:.4g}"
+    ax.axvline(reference, color="0.25", linestyle="--", label=f"reference (regressed) {reference:.4g}")
+    ax.set_title(f"{title}  (initial {initial:.4g})", fontsize=10)
+    ax.set_xlabel(name)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
 def plot_r_zero(path, t_functions, mu, std, reference, t_train_end):
     """R_0(t) with the average of its posterior mean over all times. Returns the average."""
     mu, std = mu.reshape([-1]), std.reshape([-1])
@@ -175,6 +205,44 @@ def plot_traces(path, tables, summary):
             if name.startswith("mse"):
                 ax.set_yscale("log")
         ax.set_xlabel("HMC sample (after burn-in)", fontsize=8)
+    for ax in list(axes.flat)[len(names):]:
+        ax.axis("off")
+    axes.flat[0].legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def plot_densities(path, tables, summary):
+    """Distribution of each diagnosed quantity, one histogram per chain, on common bins.
+
+    Chains that sample the same posterior give overlapping histograms; a chain whose
+    histogram sits apart has not mixed with the others, which is what a high R-hat says.
+    `tables` and `summary` are as in plot_traces.
+    """
+    rows = summary.set_index("quantity")
+    names = list(rows.index)
+    ncols = 3
+    nrows = int(np.ceil(len(names) / ncols))
+    fig, axes = plt.subplots(nrows, ncols, figsize=(15, 3 * nrows), squeeze=False)
+    for ax, name in zip(axes.flat, names):
+        values = [np.asarray(table[name], dtype=float) for table in tables]
+        log = name.startswith("mse")
+        pooled = np.log10(np.concatenate(values)) if log else np.concatenate(values)
+        low, high = pooled.min(), pooled.max()
+        if high == low:
+            low, high = low - 0.5, high + 0.5
+        bins = np.linspace(low, high, 51)
+        for i, chain in enumerate(values, start=1):
+            ax.hist(np.log10(chain) if log else chain, bins=bins, density=True,
+                    histtype="step", color=f"C{i - 1}", linewidth=1.0, label=f"chain {i}")
+        row = rows.loc[name]
+        ax.set_title(
+            f"{name}: R-hat {row['r_hat']:.3f}, classic {row['r_hat_classic']:.3f}, "
+            f"ESS {row['ess_bulk']:.0f}", fontsize=9,
+        )
+        ax.set_xlabel(f"log10 {name}" if log else name, fontsize=8)
+        ax.set_yticks([])
     for ax in list(axes.flat)[len(names):]:
         ax.axis("off")
     axes.flat[0].legend(fontsize=8)

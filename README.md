@@ -261,8 +261,8 @@ uses an older form: N_H = N_S there, and α_c + α_h in place of α_h + μ_H in 
 
 ### Convergence diagnostics
 
-Every HMC run writes `chain_samples.csv`, `diagnostics.csv` and `traces.png` (module
-`diagnostics`). The network weights themselves are not interpretable, so the diagnostics
+Every HMC run writes `chain_samples.csv`, `diagnostics.csv`, `traces.png` and
+`densities.png` (module `diagnostics`). The network weights themselves are not interpretable, so the diagnostics
 use one scalar summary per sample: the average over time of each inferred function and of
 R_0c, R_0h and R_0 (`<name>_avg`), the average of theta / (alpha_h + mu_H) when both are
 inferred (`theta_ratio_avg`), and the three MSEs. For each one, `diagnostics.csv` gives:
@@ -279,7 +279,7 @@ inferred (`theta_ratio_avg`), and the three MSEs. For each one, `diagnostics.csv
 Each chain is split in halves, so a single run's R-hat compares the first and second half
 of its chain: it detects a chain that is still drifting, but not one stuck in one mode.
 `traces.png` shows the trace of each quantity, with its R-hat and ESS, and the moving
-acceptance rate. `run.log` lists the quantities at or above either threshold.
+acceptance rate; `densities.png`, the histogram of each quantity. `run.log` lists the quantities at or above either threshold.
 
 For R-hat over several chains, run the chains with the same settings and the same
 `--split-seed` but different `--seed`, then combine them:
@@ -288,11 +288,15 @@ For R-hat over several chains, run the chains with the same settings and the sam
 geo-stego-chains results/chains/seed_1234 results/chains/seed_2027 results/chains/seed_31415
 ```
 
-It writes `diagnostics.csv`, `traces.png` (one line per chain), `chains.csv` (each chain's
+It writes `diagnostics.csv`, `traces.png` (one line per chain), `densities.png` (one
+histogram per chain on common bins: chains that sample the same posterior overlap, and a
+chain that sits apart is what a high R-hat flags), `chains.csv` (each chain's
 folder, samples and acceptance rate) and `chains.log` to the folder that holds the chains'
-folders (or `--out-dir`). The chains must have the same number of samples. Every chain
-starts from the same point (NeuraLUQ starts HMC with every weight at zero), not from
-overdispersed starting points, so their R-hat can understate the problem.
+folders (or `--out-dir`). The chains must have the same number of samples. By default every chain
+starts from the same point (NeuraLUQ starts HMC with every weight at zero); with
+`--init-weights`, as in `scripts/chains.sbatch`, each starts at the PINN of its seed, but
+those PINNs land at nearly the same point. Either way the starting points are not
+overdispersed, so their R-hat can understate the problem.
 
 Multi-chain runs so far (3 chains each, 4,000 samples, real data with the flags of
 `scripts/chains.sbatch`):
@@ -541,7 +545,7 @@ Each run writes these files to its output folder:
 | File | Contents |
 |---|---|
 | `functions_summary.csv` | Mean, range and std of each inferred function, and of R_0c, R_0h and R_0, over the training and held-out ranges, with its initial and reference values. With the random split both ranges cover the whole time range, so their rows are nearly equal. |
-| `beta_H.png`, `beta_M.png`, and `theta.png`, `alpha_c.png`, `alpha_h.png` when inferred | Each inferred function with a ±2 std band and its reference value |
+| `beta_H.png`, `beta_M.png`, and `theta.png`, `alpha_c.png`, `alpha_h.png` when inferred | Each inferred function of time with a ±2 std band and its reference value. Inferred constants (scalars, the default) are drawn instead as the histogram of their samples, with the mean, ±2 std and the reference value (a single line for the PINN); with `--constant-networks` they are functions of time like the betas |
 | `comparison_grid.png` | All 12 states, data against prediction |
 | `z.png` | z, the reported classic fever cases (z = p · (I_1 + I_2 + Y_m1_c)) |
 | `R_0.png` | The basic reproduction number R_0(t), mean ± 2 std over the HMC samples, with its value at the reference parameters and a labelled line at the average of the mean over all times (also in `run.log`). `predictions.npz` also holds R_0, R_0c and R_0h per sample (`*_pred`), mean and std. See [Basic reproduction number](#basic-reproduction-number) |
@@ -550,7 +554,7 @@ Each run writes these files to its output folder:
 | `y_m1_h.png` | Y_m1_h, the hemorrhagic fever cases |
 | `mse_by_sample.csv`, `.png` | Data MSE (training and held-out) and ODE residual MSE for each HMC sample |
 | `chain_samples.csv` | HMC only: one row per sample with whether it was accepted and the scalar summaries of [Convergence diagnostics](#convergence-diagnostics) |
-| `diagnostics.csv`, `traces.png` | HMC only: R-hat, ESS and MCSE of this chain, and the traces |
+| `diagnostics.csv`, `traces.png`, `densities.png` | HMC only: R-hat, ESS and MCSE of this chain, its traces and the histogram of each scalar summary |
 | `predictions.npz` | Every prediction, so you can redraw plots without sampling again |
 | `weights.npz` | PINN only: the trained weights, to start HMC there (`--init-weights`) |
 | `run.log` | The progress log (command-line runs only; see below) |

@@ -130,7 +130,7 @@ def test_output_files_include_one_figure_per_function():
     assert "theta.png" in files and "functions_summary.csv" in files
     assert "R_0.png" in files
     assert {"R_0c.png", "R_0h.png", "R_0_contributions.png"} <= set(files)
-    assert {"chain_samples.csv", "diagnostics.csv", "traces.png"} <= set(files)
+    assert {"chain_samples.csv", "diagnostics.csv", "traces.png", "densities.png"} <= set(files)
     assert "diagnostics.csv" not in output_files(("beta_H", "beta_M"), "pinn")
     assert "weights.npz" in output_files(("beta_H", "beta_M"), "pinn")
     assert "weights.npz" not in files

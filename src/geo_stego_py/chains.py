@@ -3,8 +3,8 @@
 
 Each DIR is the output folder of one HMC run (one chain) with its chain_samples.csv. The
 chains must sample the same posterior: the same data and settings, the same --split-seed,
-and different --seed. Writes diagnostics.csv, traces.png and chains.csv to --out-dir
-(default: the folder that holds the chains' folders).
+and different --seed. Writes diagnostics.csv, traces.png, densities.png and chains.csv to
+--out-dir (default: the folder that holds the chains' folders).
 """
 
 import argparse
@@ -17,7 +17,7 @@ import pandas as pd
 from . import diagnostics, plotting
 from .logs import logger, setup_logging
 
-OUTPUT_FILES = ("diagnostics.csv", "traces.png", "chains.csv", "chains.log")
+OUTPUT_FILES = ("diagnostics.csv", "traces.png", "densities.png", "chains.csv", "chains.log")
 
 
 def combine(chain_dirs, out_dir):
@@ -31,6 +31,7 @@ def combine(chain_dirs, out_dir):
     out_dir = Path(out_dir)
     summary.to_csv(out_dir / "diagnostics.csv", index=False)
     plotting.plot_traces(out_dir / "traces.png", tables, summary)
+    plotting.plot_densities(out_dir / "densities.png", tables, summary)
     chains = pd.DataFrame({
         "chain": range(1, len(tables) + 1),
         "folder": [str(d) for d in chain_dirs],

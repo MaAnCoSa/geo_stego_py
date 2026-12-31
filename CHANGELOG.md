@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- Inferred constants (scalars) are plotted as the histogram of their samples (`theta.png`,
+  `alpha_c.png`, `alpha_h.png`; `plotting.plot_constant`) instead of a flat band over time.
+  HMC runs and `geo-stego-chains` also write `densities.png` (`plotting.plot_densities`):
+  the histogram of each diagnosed quantity, one per chain on common bins, to see whether the
+  chains sample the same distribution.
 - `scripts/chains.sbatch` runs eight chains instead of three (seeds 1234, 2027, 31415,
   4242, 777, 9001, 2718, 1618), so that the ESS over the chains is larger.
 - `--leapfrog-steps` sets `ExperimentConfig.leapfrog_step` (default 50, unchanged) from the

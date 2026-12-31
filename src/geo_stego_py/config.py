@@ -87,7 +87,7 @@ def output_files(function_names, method="hmc"):
         "y_m1_h.png",
         "mse_by_sample.csv",
         "mse_by_sample.png",
-        *(("chain_samples.csv", "diagnostics.csv", "traces.png") if method == "hmc"
+        *(("chain_samples.csv", "diagnostics.csv", "traces.png", "densities.png") if method == "hmc"
           else ("weights.npz",)),
     )
 

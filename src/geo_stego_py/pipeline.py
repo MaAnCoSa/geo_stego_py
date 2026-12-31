@@ -168,6 +168,13 @@ def run_experiment(
 
     with stage("plots"):
         for name in function_names:
+            if name in config.inferred_constants and not config.constant_networks:
+                # A scalar: the same at every time, so its distribution is plotted instead.
+                plotting.plot_constant(
+                    out_dir / f"{name}.png", name, function_preds[name][:, 0, 0],
+                    reference_values[name], initial_values[name],
+                )
+                continue
             plotting.plot_function(
                 out_dir / f"{name}.png", name, t_functions, function_mu[name], function_std[name],
                 reference_values[name], initial_values[name], t_train_end,
@@ -224,6 +231,7 @@ def run_experiment(
             diagnostics_table = diagnostics.summarize([chain])
             diagnostics_table.to_csv(out_dir / "diagnostics.csv", index=False)
             plotting.plot_traces(out_dir / "traces.png", [chain], diagnostics_table)
+            plotting.plot_densities(out_dir / "densities.png", [chain], diagnostics_table)
             print(diagnostics_table.to_string(index=False))
             diagnostics.log_r_hat(diagnostics_table, "this chain split in halves")
 
