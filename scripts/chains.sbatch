@@ -33,12 +33,12 @@ OUT="results/${OUT_PREFIX:-chains}_${SLURM_ARRAY_JOB_ID}"
 
 cd "$SLURM_SUBMIT_DIR"
 
-echo "Comienzo del trabajo: $(date)"
-echo "Nodos asignados: $SLURM_NODELIST"
-echo "Número de nodos: $SLURM_JOB_NUM_NODES"
-echo "Número de tareas: $SLURM_NTASKS"
+echo "Job started: $(date)"
+echo "Allocated nodes: $SLURM_NODELIST"
+echo "Number of nodes: $SLURM_JOB_NUM_NODES"
+echo "Number of tasks: $SLURM_NTASKS"
 
-srun bash -c 'echo "Tarea $SLURM_PROCID corriendo en nodo $(hostname)": "$(rocm-smi --showuse)"'
+srun bash -c 'echo "Task $SLURM_PROCID running on node $(hostname)": "$(rocm-smi --showuse)"'
 
 module load python/3.12.3
 
@@ -58,4 +58,4 @@ fi
 geo-stego-py "${SETUP[@]}" --hmc-adaptation windowed --num-burnin 10000 --num-samples 4000 \
     ${START[@]+"${START[@]}"} --out-dir "$OUT/seed_${SEED}" "$@"
 
-echo "El trabajo finalizó: $(date)"
+echo "Job finished: $(date)"

@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+- `scripts/report_figures.py RUN_DIR [OUT_DIR]`: joins the chains of a `geo-stego-chains` run and writes the
+  three figures of section 7 of the report (`ajuste_fd_fhd.pdf`, `tasas_transmision.pdf`,
+  `r_cero.pdf`). It also prints the fit metrics on the 26 weekly counts: relative L2 error,
+  coverage of the epistemic and predictive bands, and the peak, plus the same metrics for the
+  constant-parameter solution in `synthetic_cols.csv`. Figure names and labels are in Spanish,
+  like the report.
+- `scripts/chains.sbatch` prints its job messages in English.
 - `scripts/chains.sbatch` takes the `--pde-sigma` pairs from `PDE_SIGMA` (default
   `f12=2e-5`, unchanged) and gives them to the PINN as well as to the chain; before, an ODE
   sigma passed as an argument reached only the chain.
