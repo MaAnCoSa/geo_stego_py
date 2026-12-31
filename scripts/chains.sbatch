@@ -3,7 +3,9 @@
 # adaptation), one per array task, all on the same random split (--split-seed 1234) and
 # each with its own seed. Each task first trains the deterministic PINN with its seed and
 # starts its chain at the PINN's weights (--init-weights); PINN_START=0 skips that and
-# starts at all-zero weights, as the runs up to job 2304137 did.
+# starts at all-zero weights, as the runs up to job 2304137 did. PDE_SIGMA (default
+# "f12=2e-5") gives the --pde-sigma pairs to both the PINN and the chain, e.g.
+#   PDE_SIGMA="f12=2e-5 f10=2e-5" OUT_PREFIX=f10_strict bash scripts/submit_chains.sh
 # geo-stego-py options given after the script name are added to (or, for options already
 # below, replace) the HMC ones below, and OUT_PREFIX (default "chains") names the folder:
 #   OUT_PREFIX=pinn_start sbatch scripts/chains.sbatch --num-samples 2000
@@ -41,7 +43,8 @@ srun bash -c 'echo "Tarea $SLURM_PROCID corriendo en nodo $(hostname)": "$(rocm-
 module load python/3.12.3
 
 # The model and data settings, shared by the PINN and the chain.
-SETUP=(--data data/combined_cols.csv --state-noise z=0.3 Y_m1_h=0.3 --pde-sigma f12=2e-5
+read -ra PDE_SIGMAS <<< "${PDE_SIGMA:-f12=2e-5}"
+SETUP=(--data data/combined_cols.csv --state-noise z=0.3 Y_m1_h=0.3 --pde-sigma "${PDE_SIGMAS[@]}"
        --infer theta alpha_c alpha_h --weekly-states z Y_m1_h --train-sampling random
        --split-seed 1234 --seed "$SEED")
 

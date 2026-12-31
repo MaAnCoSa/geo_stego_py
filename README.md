@@ -633,7 +633,9 @@ up to job 2307610 it ran only the first three). Each
 task first trains the deterministic PINN with its seed, in
 `results/chains_<array job id>/pinn_seed_<seed>/`, and starts its chain at the PINN's weights,
 in `results/chains_<array job id>/seed_<seed>/`; `PINN_START=0` skips the PINN and starts at
-all-zero weights, as runs up to job 2304137 did. Submit it from the repository root with
+all-zero weights, as runs up to job 2304137 did. `PDE_SIGMA` (default `f12=2e-5`) holds the
+`--pde-sigma` pairs and reaches both the PINN and the chain; an ODE sigma given as an
+argument would reach only the chain. Submit it from the repository root with
 
 ```bash
 scripts/submit_chains.sh
@@ -649,6 +651,7 @@ the script already sets), and `OUT_PREFIX` replaces `chains` in the folder name:
 OUT_PREFIX=pinn_start bash scripts/submit_chains.sh
 PINN_START=0 OUT_PREFIX=windowed bash scripts/submit_chains.sh   # like job 2304137
 OUT_PREFIX=simple bash scripts/submit_chains.sh --hmc-adaptation simple
+PDE_SIGMA="f12=2e-5 f10=2e-5" OUT_PREFIX=f10_strict bash scripts/submit_chains.sh --leapfrog-steps 150 --num-burnin 5000
 ```
 
 Before 2026-12-31 the script set only the data flags and a burn-in of 1,000, and the runs

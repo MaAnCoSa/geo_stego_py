@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- `scripts/chains.sbatch` takes the `--pde-sigma` pairs from `PDE_SIGMA` (default
+  `f12=2e-5`, unchanged) and gives them to the PINN as well as to the chain; before, an ODE
+  sigma passed as an argument reached only the chain.
 - Inferred constants (scalars) are plotted as the histogram of their samples (`theta.png`,
   `alpha_c.png`, `alpha_h.png`; `plotting.plot_constant`) instead of a flat band over time.
   HMC runs and `geo-stego-chains` also write `densities.png` (`plotting.plot_densities`):
